@@ -1,0 +1,167 @@
+// 탐색기 연결: 오른쪽 클릭 메뉴 · 보내기 · '연결 프로그램' (모두 현재 사용자 범위 → 관리자 권한 필요 없음)
+// 그리고 여러 파일을 골라 메뉴를 누르면 탐색기가 파일마다 프로세스를 하나씩 띄우므로, 첫 프로세스가 나머지 경로를 모아서 한 번에 처리한다.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32;
+using NowKit;
+
+namespace ZipNow
+{
+    public static class Shell
+    {
+        const string Cls = @"Software\Classes\";
+        static string Exe => Kit.ExePath;
+        static readonly string[] Assoc = { ".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".zst", ".tzst", ".cab", ".iso" };
+
+        public static bool MenuOn { get { using (var k = Registry.CurrentUser.OpenSubKey(Cls + @"*\shell\ZipNow.Compress")) return k != null; } }
+        public static bool SendToOn => File.Exists(SendToPath);
+        public static bool OpenWithOn { get { using (var k = Registry.CurrentUser.OpenSubKey(Cls + @"ZipNow.Archive")) return k != null; } }
+        static string SendToPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), I18n.T("ZipNow 로 압축") + ".lnk");
+
+        static void Verb(string key, string text, string args, string icon = null, bool multi = true)
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(Cls + key))
+            {
+                k.SetValue("MUIVerb", text);
+                k.SetValue("Icon", "\"" + Exe + "\",0");
+                if (multi) k.SetValue("MultiSelectModel", "Player");
+                using (var c = k.CreateSubKey("command")) c.SetValue("", "\"" + Exe + "\" " + args + " \"%1\"");
+            }
+        }
+        static void Del(string key) { try { Registry.CurrentUser.DeleteSubKeyTree(Cls + key, false); } catch { } }
+
+        public static void SetMenu(bool on)
+        {
+            foreach (var root in new[] { "*", "Directory" }) Del(root + @"\shell\ZipNow.Compress");
+            foreach (var e in Assoc) foreach (var v in new[] { "ZipNow.Smart", "ZipNow.Folder", "ZipNow.Open" }) Del(@"SystemFileAssociations\" + e + @"\shell\" + v);
+            if (on)
+            {
+                foreach (var root in new[] { "*", "Directory" }) Verb(root + @"\shell\ZipNow.Compress", I18n.T("ZipNow 로 압축 (.zip)"), "--compress");
+                foreach (var e in Assoc)
+                {
+                    Verb(@"SystemFileAssociations\" + e + @"\shell\ZipNow.Smart", I18n.T("여기에 풀기 (똑똑하게)"), "--extract-smart");
+                    Verb(@"SystemFileAssociations\" + e + @"\shell\ZipNow.Folder", I18n.T("새 폴더에 풀기"), "--extract-folder");
+                    Verb(@"SystemFileAssociations\" + e + @"\shell\ZipNow.Open", I18n.T("ZipNow 로 열기"), "--open", multi: false);
+                }
+            }
+            Notify();
+        }
+
+        public static void SetSendTo(bool on)
+        {
+            try { foreach (var f in Directory.GetFiles(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "*.lnk")) if (string.Equals(ShellLink.Target(f), Exe, StringComparison.OrdinalIgnoreCase)) File.Delete(f); } catch { }
+            if (on) ShellLink.Create(SendToPath, Exe, "--compress", "ZipNow", Exe);
+        }
+
+        public static void SetOpenWith(bool on)
+        {
+            Del("ZipNow.Archive");
+            Del(@"Applications\ZipNow.exe");
+            foreach (var e in Assoc) try { using (var k = Registry.CurrentUser.OpenSubKey(Cls + e + @"\OpenWithProgids", true)) k?.DeleteValue("ZipNow.Archive", false); } catch { }
+            if (on)
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(Cls + "ZipNow.Archive"))
+                {
+                    k.SetValue("", I18n.T("압축 파일"));
+                    using (var i = k.CreateSubKey("DefaultIcon")) i.SetValue("", "\"" + Exe + "\",0");
+                    using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + Exe + "\" --open \"%1\"");
+                }
+                using (var k = Registry.CurrentUser.CreateSubKey(Cls + @"Applications\ZipNow.exe"))
+                {
+                    k.SetValue("FriendlyAppName", "ZipNow");
+                    using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + Exe + "\" --open \"%1\"");
+                    using (var s = k.CreateSubKey("SupportedTypes")) foreach (var e in Assoc) s.SetValue(e, "");
+                }
+                foreach (var e in Assoc) using (var k = Registry.CurrentUser.CreateSubKey(Cls + e + @"\OpenWithProgids")) k.SetValue("ZipNow.Archive", new byte[0], RegistryValueKind.None);
+            }
+            Notify();
+        }
+
+        public static bool PrefMenu { get => Kit.GetBool("shell.menu", !Kit.Portable); set { Kit.Set("shell.menu", value); SetMenu(value); } }
+        public static bool PrefSendTo { get => Kit.GetBool("shell.sendto", !Kit.Portable); set { Kit.Set("shell.sendto", value); SetSendTo(value); } }
+        public static bool PrefOpenWith { get => Kit.GetBool("shell.openwith", !Kit.Portable); set { Kit.Set("shell.openwith", value); SetOpenWith(value); } }
+
+        /// <summary>창을 열 때: 바라는 상태대로 등록 (제거 → 다시 설치한 경우 포함)</summary>
+        public static void Sync()
+        {
+            try
+            {
+                I18n.Init(Kit.Get("lang", "auto"));
+                if (PrefMenu && !MenuOn) SetMenu(true);
+                if (PrefSendTo && !SendToOn) SetSendTo(true);
+                if (PrefOpenWith && !OpenWithOn) SetOpenWith(true);
+            }
+            catch (Exception ex) { Kit.Log("탐색기 연결 실패: " + ex.Message); }
+        }
+
+        /// <summary>제거할 때 (설치 프로그램이 --unregister 로 부름)</summary>
+        public static void RemoveAll() { SetMenu(false); SetSendTo(false); SetOpenWith(false); }
+
+        /// <summary>설치 위치가 바뀌었으면(업데이트 · 재설치) 켜 둔 연결의 경로를 새로 씀</summary>
+        public static void Refresh()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(Cls + @"*\shell\ZipNow.Compress\command"))
+                    if (k != null && !((k.GetValue("") as string) ?? "").Contains(Exe)) SetMenu(true);
+                using (var k = Registry.CurrentUser.OpenSubKey(Cls + @"ZipNow.Archive\shell\open\command"))
+                    if (k != null && !((k.GetValue("") as string) ?? "").Contains(Exe)) SetOpenWith(true);
+            }
+            catch { }
+        }
+
+        [DllImport("shell32.dll")] static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b);
+        static void Notify() { try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { } }
+
+        // ── 여러 프로세스의 경로 모으기 ──
+        /// <summary>같은 명령으로 거의 동시에 뜬 다른 ZipNow 들의 경로를 모은다. null = 이 프로세스는 넘겨주고 끝낼 것</summary>
+        public static List<string> Collect(string verb, IEnumerable<string> mine)
+        {
+            string id = verb.Trim('-') + "." + System.Diagnostics.Process.GetCurrentProcess().SessionId;
+            using (var mx = new Mutex(false, @"Local\NAMU.LABS.ZipNow.collect." + id))
+            {
+                bool owner = false;
+                try { owner = mx.WaitOne(0); } catch (AbandonedMutexException) { owner = true; }
+                if (!owner)
+                {
+                    try
+                    {
+                        using (var c = new NamedPipeClientStream(".", "ZipNow.collect." + id, PipeDirection.Out))
+                        {
+                            c.Connect(2500);
+                            var b = Encoding.UTF8.GetBytes(string.Join("\n", mine));
+                            c.Write(b, 0, b.Length); c.Flush();
+                            return null;
+                        }
+                    }
+                    catch { return mine.ToList(); }   // 모으는 쪽이 이미 끝남 → 혼자 처리
+                }
+                var all = new List<string>(mine);
+                try
+                {
+                    int idle = 0;
+                    while (idle < 2)
+                    {
+                        using (var s = new NamedPipeServerStream("ZipNow.collect." + id, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
+                        {
+                            var ar = s.BeginWaitForConnection(null, null);
+                            if (!ar.AsyncWaitHandle.WaitOne(idle == 0 ? 600 : 300)) { idle++; try { s.Dispose(); } catch { } continue; }
+                            s.EndWaitForConnection(ar);
+                            idle = 0;
+                            using (var r = new StreamReader(s, Encoding.UTF8)) foreach (var l in r.ReadToEnd().Split('\n')) if (l.Trim().Length > 0) all.Add(l.Trim());
+                        }
+                    }
+                }
+                catch (Exception ex) { Kit.Log("경로 모으기 실패: " + ex.Message); }
+                finally { try { mx.ReleaseMutex(); } catch { } }
+                return all.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
+        }
+    }
+}

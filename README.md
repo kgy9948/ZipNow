@@ -1,0 +1,56 @@
+# ZipNow
+
+**가볍고 빠른 압축 · 풀기 — 모든 코어를 쓰는 ZIP 엔진, 최소한의 화면, CLI.**
+**A light, fast archiver — a ZIP engine that uses every core, a minimal UI and a CLI.**
+
+**[🌐 웹사이트 · Website](https://kgy9948.github.io/ZipNow/)** · [다운로드 · Download](../../releases/latest)
+
+## 기능
+- ZIP 자체 엔진: 파일마다 다른 코어에서 동시에 압축 · 동시에 풀기, ZIP64(4 GB 넘는 파일 · 6만 5천 개 넘는 항목), UTF-8 이름, 옛 한국어(CP949) 이름 자동 인식, CRC 검사, 이미 압축된 파일(jpg · mp4 · zip …)은 저장만
+- 7z · tar.gz · tar.zst · tar.xz · tar.bz2 · tar 만들기, rar · cab · iso 등 풀기 — Windows 에 들어 있는 tar(libarchive) 사용
+- ZIP 암호(AES-256) 만들기 · 풀기
+- 똑똑하게 풀기: 맨 위 항목이 하나면 그 자리에, 여럿이면 새 폴더에. 같은 이름은 묻기 · 덮어쓰기 · 건너뛰기 · 이름 바꾸기
+- 탐색기 오른쪽 클릭 메뉴 · 보내기 · 연결 프로그램 (여러 파일을 골라도 압축 파일 하나로)
+- 끌어다 놓기 한 번으로 압축 · 풀기, 압축 파일 열어 보기 · 고른 항목 풀기 · 검사
+- 관리자 권한은 쓸 수 없는 폴더에 풀 때만 요청
+- 심플 다크 / 심플 라이트(시스템 따름), 한국어 / English, 자체 자동 업데이트
+
+## 속도 (예시: 12스레드 i5-12400F, 657 MB · 파일 2,008개)
+| | 압축 | 풀기 |
+|---|---|---|
+| ZipNow | **2.7초** | 1.7초 |
+| Windows tar (zip) | 6.3초 | 1.2초 |
+| PowerShell Compress/Expand-Archive | 26.5초 | 18.5초 |
+
+## CLI
+```
+zipnow a 백업.zip 문서 사진            # 형식은 확장자로: .zip .7z .tar.gz .tar.zst .tar.xz .tar.bz2 .tar
+zipnow a 소스.tar.zst src --max
+zipnow a 비밀.zip 서류 -p 암호          # AES-256
+zipnow x 받은파일.7z                    # 똑똑하게 풀기
+zipnow x 백업.zip -o D:\복원 -y         # 덮어쓰기
+zipnow l 백업.zip
+zipnow t 백업.zip
+zipnow formats
+공통: --json  -q  -y   ·  -t 코어 수
+```
+
+## 앱 성격
+| 항목 | ZipNow |
+|---|---|
+| 관리자 권한 | O (선택적 — 쓸 수 없는 폴더에 풀 때만) |
+| 자동 실행 | X |
+| LauncherNow 실행 버튼 | O |
+| LauncherNow 관리 · 업데이트 | O · O |
+| 앱 자체 자동 업데이트 | O |
+| 추가 테마 · 클로드 에디션 | X · X |
+| CLI | O |
+
+## 빌드
+.NET SDK 6 이상: `dotnet build -c Release` → `bin\Release\ZipNow.exe` (.NET Framework 4.8, 런타임 설치 불필요).
+공용 코드 `src\Kit` 는 NowKit(NAMU.LABS 공용 UI · 업데이트 · CLI)에서 옵니다.
+
+## English
+ZipNow is a small archiver with its own multi-core ZIP engine (parallel compression and extraction, ZIP64, UTF-8 and legacy CP949 names, CRC checks) plus 7z and tar.* creation and rar/cab/iso extraction through the libarchive-based tar built into Windows. It has a drop-to-compress window, an archive browser, Explorer right-click and Send to menus, AES-256 ZIP passwords and a full CLI. Windows 10/11.
+
+MIT License · NAMU.LABS

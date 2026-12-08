@@ -1,0 +1,143 @@
+이 ZIP 은 암호 · 특수 압축 방식을 써서 Windows 의 tar 가 필요합니다 (Windows 10 1803 이상).	This ZIP uses a password or a special compression method, so it needs Windows tar (Windows 10 1803 or later).
+이 형식을 풀려면 Windows 의 tar 가 필요합니다 (Windows 10 1803 이상).	Extracting this format needs Windows tar (Windows 10 1803 or later).
+: 안전하지 않은 경로라 건너뜀	: skipped (unsafe path)
+이 형식으로 만들려면 Windows 의 tar 가 필요합니다 (Windows 10 1803 이상).	Creating this format needs Windows tar (Windows 10 1803 or later).
+압축 · 풀기	Compress · Extract
+열어 보기	Browse
+저장	Store
+빠르게	Fast
+보통	Normal
+최대	Max
+파일이나 폴더를 놓으면 압축하고, 압축 파일을 놓으면 풉니다. 모든 코어를 써서 빠르게.	Drop files or folders to compress, drop archives to extract. Fast, using every core.
+여기에 끌어다 놓으세요	Drop here
+파일 · 폴더 → 아래 설정대로 압축   ·   압축 파일 → 똑똑하게 풀기	Files and folders → compress with the settings below   ·   Archives → smart extract
+파일 고르기…	Choose files…
+폴더 고르기…	Choose a folder…
+압축 파일 열기…	Open archive…
+압축 설정	Compression
+끌어다 놓거나 탐색기 메뉴로 압축할 때 씁니다	Used when you drop files or compress from the Explorer menu
+ZIP: 어디서나 열림. 파일마다 다른 코어에서 동시에 압축합니다. 암호를 넣으면 AES-256 (Windows 탐색기로는 못 엶).	ZIP: opens anywhere. Each file is compressed on its own core at the same time. With a password it uses AES-256 (File Explorer can't open it).
+7z: 압축률이 가장 좋지만 느립니다. 암호는 지원하지 않습니다 (ZIP 으로 만듦).	7z: best ratio but slower. Passwords aren't supported (a ZIP is made instead).
+tar.zst: 빠르고 압축률도 좋음. 여러 코어 사용.	tar.zst: fast with a good ratio. Uses multiple cores.
+tar.xz: 압축률이 좋고 여러 코어 사용.	tar.xz: good ratio, uses multiple cores.
+tar 계열: 리눅스 · macOS 와 주고받을 때.	tar formats: for sharing with Linux and macOS.
+형식	Format
+압축 수준	Level
+암호 (선택)	Password (optional)
+최근 작업	Recent
+열기	Open
+압축할 파일	Files to compress
+압축할 폴더	Folder to compress
+압축 파일 열기	Open archive
+압축 파일	Archives
+모든 파일	All files
+{0} 만듦 — {1} → {2} · {3}초	Created {0} — {1} → {2} · {3}s
+폴더에서 보기	Show in folder
+닫기	Close
+{0} 풀었음 — {1}	Extracted {0} — {1}
+압축 파일을 열거나 이 창에 끌어다 놓으세요.	Open an archive or drop one on this window.
+열기…	Open…
+모두 풀기	Extract all
+고른 항목 풀기…	Extract selected…
+검사	Test
+이름으로 찾기	Search by name
+이름	Name
+크기	Size
+압축 크기	Packed
+비율	Ratio
+수정한 날짜	Modified
+열린 압축 파일이 없습니다	No archive open
+ZIP (tar 로 풂)	ZIP (via tar)
+{0} · 파일 {1}개 · {2} → {3} ({4}%)	{0} · {1} files · {2} → {3} ({4}%)
+풀었음 — {0}	Extracted — {0}
+풀 항목을 고르세요 (Ctrl · Shift 로 여러 개).	Select items to extract (Ctrl or Shift for several).
+{0}개 항목을 풀 폴더	Folder to extract {0} items to
+탐색기 연결	Explorer integration
+현재 사용자에게만 등록합니다 (관리자 권한 필요 없음)	Registered for the current user only (no admin rights needed)
+오른쪽 클릭 메뉴 (압축 · 여기에 풀기 · 새 폴더에 풀기)	Right-click menu (compress · extract here · extract to new folder)
+보내기 메뉴에 'ZipNow 로 압축'	'Compress with ZipNow' in Send to
+'연결 프로그램' 목록에 ZipNow 추가 (.zip · .7z · .rar …)	Add ZipNow to 'Open with' (.zip · .7z · .rar …)
+Windows 11 에서는 오른쪽 클릭 → '더 많은 옵션 표시' 안에 나타납니다. 기본 앱으로 정하려면 Windows 설정 → 기본 앱에서 ZipNow 를 고르세요.	On Windows 11 the menu is under right-click → 'Show more options'. To make ZipNow the default app, pick it in Windows Settings → Default apps.
+풀기	Extract
+똑똑하게 (맨 위 항목이 여럿이면 새 폴더)	Smart (new folder if there are several top-level items)
+항상 새 폴더에	Always to a new folder
+항상 압축 파일이 있는 곳에	Always next to the archive
+물어보기	Ask
+덮어쓰기	Overwrite
+건너뛰기	Skip
+이름 바꾸기	Rename
+탐색기 메뉴로 푼 뒤 폴더 열기	Open the folder after extracting from the Explorer menu
+풀 위치	Extract to
+같은 이름이 있으면	If a file exists
+성능	Performance
+자동 ({0}개)	Auto ({0})
+{0}개	{0}
+동시에 쓸 코어	Cores to use
+ZIP 은 ZipNow 자체 엔진, 그 밖의 형식은 Windows 에 들어 있는 {0} ({1})	ZIP uses ZipNow's own engine; other formats use the {0} built into Windows ({1})
+Windows 의 tar 를 찾지 못해 ZIP · gz 만 다룹니다.	Windows tar wasn't found, so only ZIP and gz are supported.
+{0}개 · {1} · {2}초	{0} files · {1} · {2}s
+압축: {0}	Compressing: {0}
+파일 목록을 만드는 중…	Listing files…
+{0} 을(를) 만들었지만 {1}개 항목을 넣지 못했습니다:\n\n{2}	Created {0}, but {1} items couldn't be added:\n\n{2}
+여는 중: {0}	Opening: {0}
+목록을 읽는 중…	Reading the list…
+암호	Password
+암호를 입력하세요	Enter the password
+암호가 걸린 압축 파일입니다. 암호를 입력하세요.	This archive is password-protected. Enter the password.
+{0} 에 같은 이름의 파일이 {1}개 있습니다.	{0} already has {1} files with the same names.
+취소	Cancel
+{0} 에 쓸 수 없습니다.	Can't write to {0}.
+{0} 에 쓰려면 관리자 권한이 필요합니다. 관리자 권한으로 다시 풀까요?	Writing to {0} needs admin rights. Extract again as administrator?
+관리자 권한으로	As administrator
+풀기: {0}	Extracting: {0}
+푸는 중…	Extracting…
+{0}개 항목을 풀지 못했습니다:\n\n{1}	Couldn't extract {0} items:\n\n{1}
+검사: {0}	Testing: {0}
+검사하는 중…	Testing…
+이상 없습니다. {0}	No problems found. {0}
+문제가 있는 항목 {0}개:\n\n{1}	{0} items have problems:\n\n{1}
+가볍고 빠른 압축 · 풀기	Light, fast archiver
+알 수 없는 명령: {0}	Unknown command: {0}
+취소했습니다	Cancelled
+사용법: zipnow <명령> [옵션] [--json] [-q] [-y]	Usage: zipnow <command> [options] [--json] [-q] [-y]
+a <압축 파일> <파일|폴더>... [--store|--fast|--max|-l 0-9] [-p 암호] [-t 코어 수]	a <archive> <file|folder>... [--store|--fast|--max|-l 0-9] [-p password] [-t cores]
+만들기 — 확장자로 형식 결정: .zip .7z .tar.gz .tar.zst .tar.xz .tar.bz2 .tar	Create — the extension picks the format: .zip .7z .tar.gz .tar.zst .tar.xz .tar.bz2 .tar
+x <압축 파일> [-o 폴더] [--here|--folder] [-y|--skip|--rename] [-p 암호] [-t 코어 수] [항목...]	x <archive> [-o folder] [--here|--folder] [-y|--skip|--rename] [-p password] [-t cores] [items...]
+풀기 — 기본은 똑똑하게 (맨 위 항목이 여럿이면 새 폴더)	Extract — smart by default (new folder if there are several top-level items)
+l <압축 파일>	l <archive>
+목록	List
+t <압축 파일>	t <archive>
+검사 (CRC 확인, 쓰지 않음)	Test (check CRCs without writing)
+이 PC 에서 만들고 풀 수 있는 형식	Formats this PC can create and extract
+… 오류 {0}개 더	… {0} more errors
+{0}: 파일 {1}개 · {2} · {3}초 ({4} MB/s){5}	{0}: {1} files · {2} · {3}s ({4} MB/s){5}
+ · 건너뜀 {0}개	 · {0} skipped
+압축 파일 이름과 넣을 파일을 주세요. 예: zipnow a 백업.zip 문서 사진	Give an archive name and the files to add. Example: zipnow a backup.zip Documents Photos
+찾을 수 없음: {0}	Not found: {0}
+{0} 이(가) 이미 있습니다. 덮어쓸까요?	{0} already exists. Overwrite it?
+압축 파일을 주세요.	Give an archive.
+암호가 걸린 압축 파일입니다. -p 암호 로 알려 주세요.	This archive is password-protected. Pass it with -p password.
+이미 있는 파일 {0}개를 덮어쓸까요? (아니요 = 건너뛰기)	Overwrite {0} existing files? (no = skip)
+이상 없음	No problems
+파일 {0}개 · {1} → {2}	{0} files · {1} → {2}
+만들기	Create
+(ZIP 암호는 AES-256)	(ZIP passwords use AES-256)
+없음 (Windows 10 1803 이상에 들어 있음)	not found (included in Windows 10 1803 and later)
+스레드: {0}	Threads: {0}
+ZipNow 로 압축	Compress with ZipNow
+ZipNow 로 압축 (.zip)	Compress with ZipNow (.zip)
+여기에 풀기 (똑똑하게)	Extract here (smart)
+새 폴더에 풀기	Extract to new folder
+ZipNow 로 열기	Open with ZipNow
+압축 파일을 읽지 못했습니다	Couldn't read the archive
+암호가 필요하거나 틀렸습니다	A password is needed or it's wrong
+지원하지 않는 형식이거나 손상된 압축 파일입니다	Unsupported format or damaged archive
+압축 파일이 잘렸습니다 (다운로드가 덜 됐거나 손상됨)	The archive is truncated (incomplete download or damaged)
+한 번에 고른 항목이 너무 많습니다. 상위 폴더를 골라 압축하세요.	Too many items selected at once. Compress their parent folder instead.
+: 찾을 수 없음	: not found
+: 압축하는 동안 파일이 줄어들었습니다	: the file shrank while being compressed
+ZIP 파일이 아니거나 손상되었습니다 (끝 레코드 없음)	Not a ZIP file, or it's damaged (no end record)
+로컬 헤더가 손상되었습니다	Local header is damaged
+크기가 맞지 않음 (손상)	Size mismatch (damaged)
+CRC 오류 (손상)	CRC error (damaged)
+압축	Compress
