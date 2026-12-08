@@ -75,6 +75,8 @@ namespace ZipNow
                     case "t": case "test": return Extract(a, cts.Token, true);
                     case "l": case "list": return ListCmd(a);
                     case "formats": return Formats();
+                    case "shell": return ShellCmd(a, "shell");
+                    case "assoc": return ShellCmd(a, "assoc");
                     case "version": Cli.Out("ZipNow " + Kit.Version); return 0;
                     case "help": case "-h": case "--help": case "/?": Help(); return 0;
                     default: Cli.Err(I18n.F("알 수 없는 명령: {0}", cmd)); Help(); return 2;
@@ -82,6 +84,20 @@ namespace ZipNow
             }
             catch (OperationCanceledException) { Cli.ProgressEnd(); Cli.Err(I18n.T("취소했습니다")); return 130; }
             catch (Exception ex) { Cli.ProgressEnd(); Cli.Err(I18n.T(ex.GetBaseException().Message)); return 1; }
+        }
+
+        /// <summary>탐색기 연결 (LauncherNow '수정' 이 씀): shell = 오른쪽 클릭 · 보내기 메뉴, assoc = 연결 프로그램. status 는 종료 코드 0 = 켜짐, 1 = 꺼짐</summary>
+        static int ShellCmd(List<string> a, string what)
+        {
+            string sub = a.Count > 0 ? a[0].ToLowerInvariant() : "status";
+            bool cur = what == "shell" ? Shell.MenuOn : Shell.OpenWithOn;
+            if (sub == "status") { Cli.Out((what == "shell" ? I18n.T("탐색기 메뉴") : I18n.T("연결 프로그램")) + ": " + (cur ? I18n.T("켜짐") : I18n.T("꺼짐"))); return cur ? 0 : 1; }
+            if (sub != "on" && sub != "off") { Cli.Err(I18n.F("알 수 없는 명령: {0}", a[0])); return 2; }
+            bool on = sub == "on";
+            if (what == "shell") { Shell.PrefMenu = on; Shell.PrefSendTo = on; } else Shell.PrefOpenWith = on;
+            Shell.Refresh();
+            Cli.Out((what == "shell" ? I18n.T("탐색기 메뉴") : I18n.T("연결 프로그램")) + ": " + (on ? I18n.T("켜짐") : I18n.T("꺼짐")));
+            return 0;
         }
 
         static void Help()
@@ -95,6 +111,8 @@ namespace ZipNow
                 ("x <압축 파일> [-o 폴더] [--here|--folder] [-y|--skip|--rename] [-p 암호] [-t 코어 수] [항목...]", "풀기 — 기본은 똑똑하게 (맨 위 항목이 여럿이면 새 폴더)"),
                 ("l <압축 파일>", "목록"),
                 ("t <압축 파일>", "검사 (CRC 확인, 쓰지 않음)"),
+                ("shell on|off|status", "탐색기 오른쪽 클릭 · 보내기 메뉴"),
+                ("assoc on|off|status", "'연결 프로그램' 목록 (.zip .7z .rar …)"),
                 ("formats", "이 PC 에서 만들고 풀 수 있는 형식") })
             { Cli.Out("  " + I18n.T(u)); Cli.Out("      " + I18n.T(d)); }
         }

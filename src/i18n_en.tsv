@@ -141,3 +141,9 @@ ZIP 파일이 아니거나 손상되었습니다 (끝 레코드 없음)	Not a ZI
 크기가 맞지 않음 (손상)	Size mismatch (damaged)
 CRC 오류 (손상)	CRC error (damaged)
 압축	Compress
+탐색기 메뉴	Explorer menu
+연결 프로그램	Open with
+켜짐	On
+꺼짐	Off
+탐색기 오른쪽 클릭 · 보내기 메뉴	Explorer right-click and Send to menus
+'연결 프로그램' 목록 (.zip .7z .rar …)	The 'Open with' list (.zip .7z .rar …)

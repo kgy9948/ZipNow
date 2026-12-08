@@ -68,6 +68,8 @@ namespace NowKit
         }
         bool _rebuilding;
         public void MarkRebuilding() => _rebuilding = true;
+        /// <summary>테마 · 언어 변경으로 창을 다시 만드는 중 (닫기를 막으면 안 됨)</summary>
+        protected bool Rebuilding => _rebuilding;
 
         protected override bool HandlesDpi => true;
         protected override void OnMonitorDpi(int dpi, bool atOpen)
