@@ -56,7 +56,7 @@ namespace ZipNow
 
     public sealed class OpResult
     {
-        public long Files, Bytes, Skipped;
+        public long Files, Bytes, Skipped, Removed;
         public List<string> Errors = new List<string>();
         public string Output;
         public TimeSpan Time;
@@ -224,6 +224,112 @@ namespace ZipNow
             res.Time = sw.Elapsed;
             return res;
         }
+        /// <summary>
+        /// ZIP 고치기: remove 에 든 이름(폴더면 그 안 전부)을 빼고, inputs 를 압축해 folder 아래에 넣음 (같은 이름은 바꿔 넣음).
+        /// 남는 항목은 압축을 풀지 않고 데이터를 그대로 옮김 → 큰 ZIP 도 빠름. 원본은 끝까지 성공해야 바뀜.
+        /// </summary>
+        public static OpResult Update(string path, IList<string> inputs, string folder, IList<string> remove, Level level, Prog prog, CancellationToken ct, int threads = 0)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var res = new OpResult { Output = path };
+            var old = List(path);
+            if (old.Any(e => e.Encrypted)) throw new IOException(NowKit.I18n.T("암호가 걸린 ZIP 은 고칠 수 없습니다."));
+            if (!CanNative(old)) throw new IOException(NowKit.I18n.T("이 ZIP 은 ZipNow 가 고칠 수 없는 압축 방식을 씁니다."));
+            folder = (folder ?? "").Replace('\\', '/').Trim('/');
+            string pre = folder.Length > 0 ? folder + "/" : "";
+            string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+            string tmpZip = null, part = path + ".part";
+            try
+            {
+                List<ZEntry> added = new List<ZEntry>();
+                if (inputs != null && inputs.Count > 0)
+                {
+                    tmpZip = System.IO.Path.Combine(dir, ".zipnow-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".zip");
+                    var r = Create(tmpZip, inputs, level, prog, ct, threads);
+                    res.Errors.AddRange(r.Errors); res.Skipped += r.Skipped; res.Files += r.Files; res.Bytes += r.Bytes;
+                    try { File.SetAttributes(tmpZip, FileAttributes.Hidden); } catch { }
+                    added = List(tmpZip);
+                }
+                var addNames = new HashSet<string>(added.Select(e => pre + e.Name), StringComparer.OrdinalIgnoreCase);
+                bool Gone(ZEntry e)
+                {
+                    if (addNames.Contains(e.Name)) return !e.IsDir;   // 같은 이름 파일 → 새 것으로
+                    if (remove == null) return false;
+                    foreach (var x in remove)
+                    {
+                        var n = x.Replace('\\', '/').Trim('/');
+                        if (n.Length == 0) continue;
+                        if (string.Equals(e.Path, n, StringComparison.OrdinalIgnoreCase) || e.Name.StartsWith(n + "/", StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    return false;
+                }
+                var keep = old.Where(e => !Gone(e)).ToList();
+                long removed = old.Count - keep.Count - old.Count(e => !e.IsDir && addNames.Contains(e.Name));
+                // 새 폴더의 부모 폴더 항목 (탐색기 등이 폴더를 보여 주게)
+                var dirs = new List<ZEntry>();
+                if (pre.Length > 0 && added.Count > 0)
+                {
+                    var parts = folder.Split('/'); string acc = "";
+                    foreach (var p in parts) { acc += p + "/"; if (!keep.Any(e => e.IsDir && string.Equals(e.Name, acc, StringComparison.OrdinalIgnoreCase))) dirs.Add(new ZEntry { Name = acc, IsDir = true, Time = DateTime.Now, Attr = 0x10 }); }
+                }
+                var central = new List<Done>();
+                long total = Math.Max(1, keep.Sum(e => e.CSize) + added.Sum(e => e.CSize)), done = 0;
+                using (var outFs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 22, FileOptions.SequentialScan))
+                {
+                    var w = new BinaryWriter(outFs);
+                    var buf = new byte[1 << 20];
+                    void Copy(string src, IEnumerable<ZEntry> list, string prefix)
+                    {
+                        using (var fs = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess))
+                        {
+                            var rd = new BinaryReader(fs);
+                            foreach (var e in list)
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                var dn = new Done { It = new Item { Name = prefix + e.Name, Dir = e.IsDir, Size = e.IsDir ? 0 : e.USize, Time = e.Time, Attr = (FileAttributes)(e.Attr & 0x37) }, Method = e.IsDir ? 0 : e.Method, Crc = e.Crc, CSize = e.IsDir ? 0 : e.CSize };
+                                WriteLocal(w, dn);
+                                if (!e.IsDir && e.CSize > 0)
+                                {
+                                    fs.Position = e.Offset + 26;
+                                    int n = rd.ReadUInt16(), m = rd.ReadUInt16();
+                                    fs.Position = e.Offset + 30 + n + m;
+                                    long left = e.CSize;
+                                    while (left > 0)
+                                    {
+                                        int k = fs.Read(buf, 0, (int)Math.Min(buf.Length, left));
+                                        if (k <= 0) throw new IOException(e.Name + ": " + NowKit.I18n.T("ZIP 이 잘려 있습니다"));
+                                        outFs.Write(buf, 0, k); left -= k; done += k;
+                                        prog?.Invoke(done, total, e.Name);
+                                    }
+                                }
+                                central.Add(dn);
+                            }
+                        }
+                    }
+                    Copy(path, keep, "");
+                    foreach (var d in dirs) { var dn = new Done { It = new Item { Name = d.Name, Dir = true, Time = d.Time, Attr = FileAttributes.Directory } }; WriteLocal(w, dn); central.Add(dn); }
+                    if (tmpZip != null) Copy(tmpZip, added, pre);
+                    WriteCentral(w, central);
+                    w.Flush();
+                }
+                // 원본 바꾸기: 원본 → .bak, 새 것 → 원본, .bak 지움 (중간에 실패하면 원본으로)
+                var bak = path + ".zipnow-bak";
+                if (File.Exists(bak)) File.Delete(bak);
+                File.Move(path, bak);
+                try { File.Move(part, path); } catch { File.Move(bak, path); throw; }
+                try { File.Delete(bak); } catch { }
+                res.Removed = removed;
+            }
+            catch
+            {
+                try { File.Delete(part); } catch { }
+                throw;
+            }
+            finally { if (tmpZip != null) try { File.Delete(tmpZip); } catch { } }
+            res.Time = sw.Elapsed;
+            return res;
+        }
+
         static string NewTemp(string dir) { Directory.CreateDirectory(dir); try { File.SetAttributes(dir, FileAttributes.Hidden | FileAttributes.Directory); } catch { } return System.IO.Path.Combine(dir, Guid.NewGuid().ToString("N")); }
 
         sealed class Budget

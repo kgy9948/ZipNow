@@ -180,8 +180,10 @@ namespace ZipNow
             var all = new TButton("모두 풀기", BtnKind.Primary, "");
             var sel = new TButton("고른 항목 풀기…", BtnKind.Normal, "");
             var test = new TButton("검사", BtnKind.Normal, "");
+            var addB = new TButton("넣기…", BtnKind.Normal, "");
+            var delB = new TButton("지우기", BtnKind.Normal, "");
             var search = new TInput(T.Dpi(200));
-            tools.Controls.AddRange(new Control[] { all, sel, test, open, search });
+            tools.Controls.AddRange(new Control[] { all, sel, test, addB, delB, open, search });
             try { SendMessage(search.Box.Handle, 0x1501, (IntPtr)1, I18n.T("이름으로 찾기")); } catch { }
             var status = new Label { Dock = DockStyle.Bottom, Height = T.Fh(30), ForeColor = t.SubText, BackColor = t.Window, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
             var list = new TList { Sortable = true };
@@ -195,10 +197,11 @@ namespace ZipNow
             {
                 c.AllowDrop = true;
                 c.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
-                c.DragDrop += (s, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] fs && fs.Length > 0) BeginInvoke(new Action(() => { if (Archive.IsArchive(fs[0])) OpenArchive(fs[0]); else Compress(fs); })); };
+                c.DragDrop += (s, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] fs && fs.Length > 0) BeginInvoke(new Action(() => { if (Editable && (fs.Length > 1 || !Archive.IsArchive(fs[0])) && Dialogs.Choose(this, I18n.F("{0}개 항목을 {1} 에 넣을까요, 새 압축 파일로 만들까요?", fs.Length, Path.GetFileName(_arc.Path)), "이 ZIP 에 넣기", "새로 압축") == 0) AddToZip(fs); else if (Archive.IsArchive(fs[0])) OpenArchive(fs[0]); else Compress(fs); })); };
             }
             bool has = _arc != null;
             foreach (var b in new[] { all, sel, test }) b.Enabled = has;
+            addB.Enabled = delB.Enabled = Editable;
             search.Enabled = has;
             if (!has) { status.Text = I18n.T("열린 압축 파일이 없습니다"); return p; }
 
@@ -217,17 +220,55 @@ namespace ZipNow
             all.Click += (s, e) => { var r = Ops.ExtractUi(this, _arc.Path, null, null, null, true, _arc); if (r != null) Banner(I18n.F("풀었음 — {0}", Ops.Summary(r)), ("열기", () => Kit.Open(r.Output), true), ("닫기", () => Banner(null), false)); };
             sel.Click += (s, e) => ExtractSelected(list);
             test.Click += (s, e) => Ops.TestUi(this, _arc);
+            addB.Click += (s, e) =>
+            {
+                using (var d = new OpenFileDialog { Multiselect = true, Title = I18n.F("{0} 에 넣을 파일", Path.GetFileName(_arc.Path)) })
+                    if (d.ShowDialog(this) == DialogResult.OK) AddToZip(d.FileNames);
+            };
+            delB.Click += (s, e) => DeleteFromZip(list);
+            list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && Editable) DeleteFromZip(list); };
             list.RowActivated += r => OpenEntry((ZEntry)r.Tag);
             list.RowMenu = r =>
             {
                 var m = new ContextMenuStrip();
                 m.Items.Add(I18n.T("열기"), null, (s2, e2) => OpenEntry((ZEntry)r.Tag));
                 m.Items.Add(I18n.T("고른 항목 풀기…"), null, (s2, e2) => ExtractSelected(list));
+                if (Editable) { m.Items.Add(new ToolStripSeparator()); m.Items.Add(I18n.T("ZIP 에서 지우기"), null, (s2, e2) => DeleteFromZip(list)); }
                 return m;
             };
             return p;
         }
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+
+        /// <summary>열린 ZIP 을 고칠 수 있는지 (ZipNow 엔진으로 읽는 암호 없는 ZIP)</summary>
+        bool Editable => _arc != null && _arc.Kind == ArcKind.Zip && _arc.Native && !_arc.Entries.Any(e => e.Encrypted);
+
+        void Reopen()
+        {
+            try { _arc = Archive.Open(_arc.Path); } catch (Exception ex) { Dialogs.Error(this, ex.GetBaseException().Message); _arc = null; }
+            RefreshPage();
+        }
+
+        void AddToZip(IList<string> files)
+        {
+            if (!Editable) return;
+            var path = _arc.Path;
+            if (!Ops.UpdateUi(this, path, files, null, null)) return;
+            Reopen();
+            Banner(I18n.F("{0}개 항목을 {1} 에 넣었습니다", files.Count, Path.GetFileName(path)), ("닫기", () => Banner(null), false));
+        }
+
+        void DeleteFromZip(TList list)
+        {
+            if (!Editable) return;
+            var names = list.SelectedRows.Select(r => ((ZEntry)r.Tag).Name).ToList();
+            if (names.Count == 0) { Dialogs.Info(this, "지울 항목을 고르세요 (Ctrl · Shift 로 여러 개)."); return; }
+            if (!Dialogs.Confirm(this, I18n.F("{0} 에서 {1}개 항목을 지울까요? 되돌릴 수 없습니다.", Path.GetFileName(_arc.Path), names.Count), "지우기", "취소", true)) return;
+            var path = _arc.Path;
+            if (!Ops.UpdateUi(this, path, null, null, names)) return;
+            Reopen();
+            Banner(I18n.F("{0} 에서 {1}개 항목을 지웠습니다", Path.GetFileName(path), names.Count), ("닫기", () => Banner(null), false));
+        }
 
         void ExtractSelected(TList list)
         {
@@ -306,8 +347,8 @@ namespace ZipNow
                 bool packed = n.EndsWith(".png") || n.EndsWith(".mp4") || n.EndsWith(".pdf") || n.EndsWith(".docx");
                 es.Add(new ZEntry { Name = n, USize = u, CSize = packed ? u : u / (3 + rnd.Next(6)), Time = now.AddDays(-rnd.Next(60)).AddMinutes(-rnd.Next(1000)) });
             }
-            _arc = new Arc { Path = Path.Combine(Path.GetTempPath(), "프로젝트 백업.zip"), Kind = ArcKind.Zip, Native = true, Entries = es };
-            try { if (!File.Exists(_arc.Path)) File.WriteAllBytes(_arc.Path, new byte[22] { 0x50, 0x4B, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }); } catch { }
+            // 화면용 가짜 경로 (사용자 이름이 찍히지 않게)
+            _arc = new Arc { Path = @"D:\Backup\프로젝트 백업.zip", Kind = ArcKind.Zip, Native = true, Entries = es };
         }
     }
 }

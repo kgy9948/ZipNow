@@ -12,6 +12,7 @@
 - 똑똑하게 풀기: 맨 위 항목이 하나면 그 자리에, 여럿이면 새 폴더에. 같은 이름은 묻기 · 덮어쓰기 · 건너뛰기 · 이름 바꾸기
 - 탐색기 오른쪽 클릭 메뉴 · 보내기 · 연결 프로그램 (여러 파일을 골라도 압축 파일 하나로)
 - 끌어다 놓기 한 번으로 압축 · 풀기, 압축 파일 열어 보기 · 고른 항목 풀기 · 검사
+- ZIP 고치기: 열어 보기에서 파일 넣기 · 항목 지우기 (남는 항목은 다시 압축하지 않고 그대로 옮겨서 큰 ZIP 도 빠름, 끝까지 성공해야 원본이 바뀜)
 - 관리자 권한은 쓸 수 없는 폴더에 풀 때만 요청
 - 심플 다크 / 심플 라이트(시스템 따름), 한국어 / English, 자체 자동 업데이트
 
@@ -31,6 +32,8 @@ zipnow x 받은파일.7z                    # 똑똑하게 풀기
 zipnow x 백업.zip -o D:\복원 -y         # 덮어쓰기
 zipnow l 백업.zip
 zipnow t 백업.zip
+zipnow u 백업.zip 새문서.docx --in 문서      # ZIP 에 넣기 (같은 이름은 바꿈)
+zipnow d 백업.zip 임시                        # ZIP 에서 지우기 (폴더면 안의 것까지)
 zipnow formats
 공통: --json  -q  -y   ·  -t 코어 수
 ```
@@ -51,6 +54,6 @@ zipnow formats
 공용 코드 `src\Kit` 는 NowKit(NAMU.LABS 공용 UI · 업데이트 · CLI)에서 옵니다.
 
 ## English
-ZipNow is a small archiver with its own multi-core ZIP engine (parallel compression and extraction, ZIP64, UTF-8 and legacy CP949 names, CRC checks) plus 7z and tar.* creation and rar/cab/iso extraction through the libarchive-based tar built into Windows. It has a drop-to-compress window, an archive browser, Explorer right-click and Send to menus, AES-256 ZIP passwords and a full CLI. Windows 10/11.
+ZipNow is a small archiver with its own multi-core ZIP engine (parallel compression and extraction, ZIP64, UTF-8 and legacy CP949 names, CRC checks) plus 7z and tar.* creation and rar/cab/iso extraction through the libarchive-based tar built into Windows. It has a drop-to-compress window, an archive browser that can add and delete ZIP entries without recompressing the rest, Explorer right-click and Send to menus, AES-256 ZIP passwords and a full CLI. Windows 10/11.
 
 MIT License · NAMU.LABS

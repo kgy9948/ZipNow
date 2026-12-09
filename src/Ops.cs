@@ -110,6 +110,21 @@ namespace ZipNow
             return res;
         }
 
+        /// <summary>ZIP 고치기 (넣기 · 지우기). 성공 = true</summary>
+        public static bool UpdateUi(IWin32Window owner, string zip, IList<string> inputs, string folder, IList<string> remove)
+        {
+            OpResult res = null; string err = null;
+            bool ok = Dialogs.Progress(owner, I18n.F(remove != null ? "지우기: {0}" : "넣기: {0}", Path.GetFileName(zip)), async (pr, ct) =>
+            {
+                pr(0, remove != null ? "다시 쓰는 중…" : "압축하는 중…");
+                await Task.Run(() => { try { res = Zip.Update(zip, inputs, folder, remove, Level.Normal, UiProg(pr), ct); } catch (OperationCanceledException) { } catch (Exception ex) { err = ex.GetBaseException().Message; } });
+            });
+            if (err != null) { Dialogs.Error(owner, I18n.T(err)); return false; }
+            if (!ok || res == null) return false;
+            if (res.Errors.Count > 0) Dialogs.Info(owner, I18n.F("{0}개 항목을 넣지 못했습니다:\n\n{1}", res.Errors.Count, string.Join("\n", res.Errors.Take(15))), I18n.T("넣기"));
+            return true;
+        }
+
         public static OpResult TestUi(IWin32Window owner, Arc arc)
         {
             OpResult res = null;

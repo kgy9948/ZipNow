@@ -147,3 +147,31 @@ CRC 오류 (손상)	CRC error (damaged)
 꺼짐	Off
 탐색기 오른쪽 클릭 · 보내기 메뉴	Explorer right-click and Send to menus
 '연결 프로그램' 목록 (.zip .7z .rar …)	The 'Open with' list (.zip .7z .rar …)
+넣기…	Add…
+넣기	Add
+지우기	Delete
+암호가 걸린 ZIP 은 고칠 수 없습니다.	Password-protected ZIP files cannot be edited.
+이 ZIP 은 ZipNow 가 고칠 수 없는 압축 방식을 씁니다.	This ZIP uses a compression method ZipNow cannot edit.
+ZIP 이 잘려 있습니다	The ZIP is truncated
+u <압축 파일.zip> <파일|폴더>... [--in 폴더] [--store|--fast]	u <archive.zip> <file|folder>... [--in folder] [--store|--fast]
+ZIP 에 넣기 (같은 이름은 바꿈, 나머지는 다시 압축하지 않음)	Add to a ZIP (same names are replaced; everything else is copied without recompressing)
+d <압축 파일.zip> <항목>...	d <archive.zip> <entry>...
+ZIP 에서 항목 지우기 (폴더면 안의 것까지)	Delete entries from a ZIP (folders include their contents)
+ZIP 과 지울 항목을 주세요. 예: zipnow d 백업.zip 임시/로그.txt	Give the ZIP and the entries to delete. Example: zipnow d backup.zip temp/log.txt
+ZIP 과 넣을 파일을 주세요. 예: zipnow u 백업.zip 새문서.docx	Give the ZIP and the files to add. Example: zipnow u backup.zip new.docx
+ZIP 파일이 아닙니다: {0}	Not a ZIP file: {0}
+ZIP 에 없는 항목: {0}	Not in the ZIP: {0}
+지우기: {0}	Delete: {0}
+넣기: {0}	Add: {0}
+다시 쓰는 중…	Rewriting…
+압축하는 중…	Compressing…
+{0}개 항목을 넣지 못했습니다:	Could not add {0} items:
+{0}개 항목을 {1} 에 넣을까요, 새 압축 파일로 만들까요?	Add {0} items to {1}, or make a new archive?
+이 ZIP 에 넣기	Add to this ZIP
+새로 압축	New archive
+{0} 에 넣을 파일	Files to add to {0}
+ZIP 에서 지우기	Delete from ZIP
+지울 항목을 고르세요 (Ctrl · Shift 로 여러 개).	Select the entries to delete (Ctrl or Shift for several).
+{0} 에서 {1}개 항목을 지울까요? 되돌릴 수 없습니다.	Delete {1} entries from {0}? This cannot be undone.
+{0}개 항목을 {1} 에 넣었습니다	Added {0} items to {1}
+{0} 에서 {1}개 항목을 지웠습니다	Deleted {1} entries from {0}

@@ -74,6 +74,8 @@ namespace ZipNow
                     case "x": case "extract": case "e": return Extract(a, cts.Token, false);
                     case "t": case "test": return Extract(a, cts.Token, true);
                     case "l": case "list": return ListCmd(a);
+                    case "u": case "update": return UpdateCmd(a, cts.Token, false);
+                    case "d": case "delete": return UpdateCmd(a, cts.Token, true);
                     case "formats": return Formats();
                     case "shell": return ShellCmd(a, "shell");
                     case "assoc": return ShellCmd(a, "assoc");
@@ -110,6 +112,8 @@ namespace ZipNow
                 ("a <압축 파일> <파일|폴더>... [--store|--fast|--max|-l 0-9] [-p 암호] [-t 코어 수]", "만들기 — 확장자로 형식 결정: .zip .7z .tar.gz .tar.zst .tar.xz .tar.bz2 .tar"),
                 ("x <압축 파일> [-o 폴더] [--here|--folder] [-y|--skip|--rename] [-p 암호] [-t 코어 수] [항목...]", "풀기 — 기본은 똑똑하게 (맨 위 항목이 여럿이면 새 폴더)"),
                 ("l <압축 파일>", "목록"),
+                ("u <압축 파일.zip> <파일|폴더>... [--in 폴더] [--store|--fast]", "ZIP 에 넣기 (같은 이름은 바꿈, 나머지는 다시 압축하지 않음)"),
+                ("d <압축 파일.zip> <항목>...", "ZIP 에서 항목 지우기 (폴더면 안의 것까지)"),
                 ("t <압축 파일>", "검사 (CRC 확인, 쓰지 않음)"),
                 ("shell on|off|status", "탐색기 오른쪽 클릭 · 보내기 메뉴"),
                 ("assoc on|off|status", "'연결 프로그램' 목록 (.zip .7z .rar …)"),
@@ -137,6 +141,34 @@ namespace ZipNow
             double mbs = r.Bytes / 1048576.0 / Math.Max(0.001, r.Time.TotalSeconds);
             Cli.Out(I18n.F("{0}: 파일 {1}개 · {2} · {3}초 ({4} MB/s){5}", I18n.T(verb), r.Files.ToString("N0"), Kit.Size(r.Bytes), r.Time.TotalSeconds.ToString("0.00"), mbs.ToString("0"), r.Skipped > 0 ? I18n.F(" · 건너뜀 {0}개", r.Skipped) : ""));
             if (r.Output != null) Cli.Out("→ " + r.Output);
+        }
+
+        /// <summary>u: ZIP 에 넣기 · d: ZIP 에서 지우기 — 남는 항목은 다시 압축하지 않고 그대로 옮김</summary>
+        static int UpdateCmd(List<string> a, CancellationToken ct, bool delete)
+        {
+            string folder = Cli.Opt(a, "--in"), th = Cli.Opt(a, "-t");
+            var level = Cli.Flag(a, "--store") ? Level.Store : Cli.Flag(a, "--fast") ? Level.Fast : Level.Normal;
+            if (a.Count < 2) { Cli.Err(delete ? I18n.T("ZIP 과 지울 항목을 주세요. 예: zipnow d 백업.zip 임시/로그.txt") : I18n.T("ZIP 과 넣을 파일을 주세요. 예: zipnow u 백업.zip 새문서.docx")); return 2; }
+            string zip = Path.GetFullPath(a[0]);
+            if (!File.Exists(zip) || !Zip.IsZip(zip)) { Cli.Err(I18n.F("ZIP 파일이 아닙니다: {0}", a[0])); return 2; }
+            List<string> inputs = null, remove = null;
+            if (delete)
+            {
+                remove = a.Skip(1).ToList();
+                var names = Zip.List(zip);
+                var miss = remove.Where(r => { var n = r.Replace('\\', '/').Trim('/'); return !names.Any(e => string.Equals(e.Path, n, StringComparison.OrdinalIgnoreCase) || e.Name.StartsWith(n + "/", StringComparison.OrdinalIgnoreCase)); }).ToList();
+                if (miss.Count > 0) { Cli.Err(I18n.F("ZIP 에 없는 항목: {0}", string.Join(", ", miss))); return 1; }
+            }
+            else
+            {
+                inputs = a.Skip(1).Select(Path.GetFullPath).ToList();
+                var missing = inputs.Where(p => !File.Exists(p) && !Directory.Exists(p)).ToList();
+                if (missing.Count > 0) { Cli.Err(I18n.F("찾을 수 없음: {0}", string.Join(", ", missing))); return 2; }
+            }
+            var r = Zip.Update(zip, inputs, folder, remove, level, Cli.Quiet ? null : CliProg(delete ? "지우기" : "넣기"), ct, th != null ? int.Parse(th) : 0);
+            if (delete && !Cli.Json) { Cli.ProgressEnd(); Cli.Out(I18n.F("{0}개 지움", r.Removed) + " → " + zip); return 0; }
+            Report(r, delete ? "지우기" : "넣기");
+            return r.Errors.Count > 0 ? 1 : 0;
         }
 
         static int Create(List<string> a, CancellationToken ct)
