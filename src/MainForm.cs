@@ -56,8 +56,8 @@ namespace ZipNow
         public MainForm(string open) : base(1060, 720)
         {
             if (open != null) _pendingOpen = open;
+            AddFillPage("browse", "압축 파일", "", BuildBrowse);
             AddPage("home", "압축 · 풀기", "", BuildHome);
-            AddFillPage("browse", "열어 보기", "", BuildBrowse);
             ExtraSettings = BuildMore;
             AddSettingsPage();
             AllowDrop = true;
@@ -167,76 +167,212 @@ namespace ZipNow
             ShowPage("browse");
         }
 
-        // ── 열어 보기 ──
+        // ── 압축 파일 (도구 모음 · 폴더 트리 · 파일 목록) ──
+        static string _dir = "";   // 압축 파일 안에서 지금 보는 폴더 ("" = 맨 위)
+        sealed class DirTag { public string Path; public long Size; public int Files; }
+        [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
+
+        static string Parent(string n) { n = n.TrimEnd('/'); int i = n.LastIndexOf('/'); return i < 0 ? "" : n.Substring(0, i); }
+        static string Leaf(string n) { n = n.TrimEnd('/'); int i = n.LastIndexOf('/'); return i < 0 ? n : n.Substring(i + 1); }
+
         Control BuildBrowse()
         {
             var t = T.Cur;
-            var p = new Panel { BackColor = t.Window, Padding = new Padding(T.Dpi(28), T.Dpi(20), T.Dpi(20), T.Dpi(14)), AllowDrop = true };
-            var head = new FlowLayoutPanel { Dock = DockStyle.Top, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = t.Window };
-            Header(head, _arc == null ? I18n.T("열어 보기") : Path.GetFileName(_arc.Path), _arc == null ? I18n.T("압축 파일을 열거나 이 창에 끌어다 놓으세요.") : _arc.Path);
-            var tools = new FlowLayoutPanel { AutoSize = true, WrapContents = true, BackColor = t.Window, Margin = new Padding(0, 0, 0, T.Dpi(10)) };
-            head.Controls.Add(tools);
-            var open = new TButton("열기…", BtnKind.Normal, ""); open.Click += (s, e) => PickArchive();
-            var all = new TButton("모두 풀기", BtnKind.Primary, "");
-            var sel = new TButton("고른 항목 풀기…", BtnKind.Normal, "");
-            var test = new TButton("검사", BtnKind.Normal, "");
-            var addB = new TButton("넣기…", BtnKind.Normal, "");
-            var delB = new TButton("지우기", BtnKind.Normal, "");
-            var search = new TInput(T.Dpi(200));
-            tools.Controls.AddRange(new Control[] { all, sel, test, addB, delB, open, search });
-            try { SendMessage(search.Box.Handle, 0x1501, (IntPtr)1, I18n.T("이름으로 찾기")); } catch { }
-            var status = new Label { Dock = DockStyle.Bottom, Height = T.Fh(30), ForeColor = t.SubText, BackColor = t.Window, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-            var list = new TList { Sortable = true };
-            list.Col("이름", 380).Col("크기", 100, 1).Col("압축 크기", 100, 1).Col("비율", 70, 1).Col("수정한 날짜", 140);
-            list.SetRowHeight(28);
-            var frame = new Panel { Dock = DockStyle.Fill, BackColor = t.Border, Padding = new Padding(1) };
-            list.Dock = DockStyle.Fill; frame.Controls.Add(list);
-            p.Controls.Add(frame); p.Controls.Add(status); p.Controls.Add(head);
-            p.Resize += (s, e) => tools.MaximumSize = new Size(Math.Max(100, p.ClientSize.Width - p.Padding.Horizontal), 0);
-            foreach (Control c in new Control[] { p, list })
-            {
-                c.AllowDrop = true;
-                c.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
-                c.DragDrop += (s, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] fs && fs.Length > 0) BeginInvoke(new Action(() => { if (Editable && (fs.Length > 1 || !Archive.IsArchive(fs[0])) && Dialogs.Choose(this, I18n.F("{0}개 항목을 {1} 에 넣을까요, 새 압축 파일로 만들까요?", fs.Length, Path.GetFileName(_arc.Path)), "이 ZIP 에 넣기", "새로 압축") == 0) AddToZip(fs); else if (Archive.IsArchive(fs[0])) OpenArchive(fs[0]); else Compress(fs); })); };
-            }
+            var p = new Panel { BackColor = t.Window, AllowDrop = true };
             bool has = _arc != null;
-            foreach (var b in new[] { all, sel, test }) b.Enabled = has;
+            if (!has) _dir = "";
+
+            // ── 도구 모음 ──
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, BackColor = t.Surface, Padding = new Padding(T.Dpi(12), T.Dpi(6), T.Dpi(12), T.Dpi(6)) };
+            IconTool B(string icon, string text) { var b = new IconTool(icon, text); bar.Controls.Add(b); return b; }
+            void Sep() => bar.Controls.Add(new Panel { Width = 1, Height = T.Dpi(46), BackColor = t.Border, Margin = new Padding(T.Dpi(6), T.Dpi(10), T.Dpi(8), 0) });
+            var newB = B("new", "새로 압축"); var openB = B("open", "열기");
+            Sep();
+            var allB = B("extract", "풀기"); var selB = B("extractsel", "골라 풀기");
+            Sep();
+            var addB = B("add", "넣기"); var delB = B("delete", "지우기"); var testB = B("test", "검사");
+            Sep();
+            var revB = B("reveal", "위치 보기"); var infoB = B("info", "정보"); var setB = B("settings", "설정");
+            var line = new Panel { Dock = DockStyle.Top, Height = Math.Max(1, T.Dpi(1)), BackColor = t.Border };
+
+            // ── 경로 줄 ──
+            var pathRow = new Panel { Dock = DockStyle.Top, Height = T.Dpi(50), BackColor = t.Window, Padding = new Padding(T.Dpi(14), T.Dpi(9), T.Dpi(14), T.Dpi(7)) };
+            var upB = new TButton("↑", BtnKind.Normal, "") { AutoWidth = false, Width = T.Dpi(36), Dock = DockStyle.Left };
+            var crumb = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = t.Text, Font = t.Bold, BackColor = t.Window, Padding = new Padding(T.Dpi(8), 0, 0, 0) };
+            var search = new TInput(T.Dpi(220)) { Dock = DockStyle.Right };
+            pathRow.Controls.Add(crumb); pathRow.Controls.Add(upB); pathRow.Controls.Add(search);
+            try { SendMessage(search.Box.Handle, 0x1501, (IntPtr)1, I18n.T("이름으로 찾기")); } catch { }
+
+            var status = new Label { Dock = DockStyle.Bottom, Height = T.Fh(30), ForeColor = t.SubText, BackColor = t.Window, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Padding = new Padding(T.Dpi(14), 0, 0, 0) };
+
+            // 도구 단추 동작
+            newB.Click += (s, e) =>
+            {
+                var m = new ContextMenuStrip { Renderer = new TMenuRenderer() };
+                m.Items.Add(I18n.T("파일 압축…"), null, (o, a) => PickFiles());
+                m.Items.Add(I18n.T("폴더 압축…"), null, (o, a) => PickFolder());
+                m.Items.Add(new ToolStripSeparator());
+                m.Items.Add(I18n.T("압축 설정…"), null, (o, a) => ShowPage("home"));
+                I18n.HookStrip(m);
+                m.Show(newB, new Point(0, newB.Height));
+            };
+            openB.Click += (s, e) => PickArchive();
+            setB.Click += (s, e) => ShowPage("settings");
+            foreach (var b in new Control[] { allB, selB, testB, revB, infoB, upB, search }) b.Enabled = has;
             addB.Enabled = delB.Enabled = Editable;
-            search.Enabled = has;
-            if (!has) { status.Text = I18n.T("열린 압축 파일이 없습니다"); return p; }
+
+            p.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
+            p.DragDrop += (s, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] fs && fs.Length > 0) BeginInvoke(new Action(() => DropOnBrowse(fs))); };
+
+            if (!has)
+            {
+                // 빈 화면: 끌어다 놓는 곳
+                var host = new Panel { Dock = DockStyle.Fill, BackColor = t.Window, Padding = new Padding(T.Dpi(24)) };
+                var dz = new DropZone(T.Dpi(640), T.Dpi(260)) { Title = "압축 파일을 열거나 여기에 끌어다 놓으세요", Hint = "압축 파일 → 안을 보고 골라서 풀기   ·   파일 · 폴더 → 새로 압축" };
+                dz.Dropped += fs => DropOnBrowse(fs);
+                dz.Click += (s, e) => PickArchive();
+                host.Controls.Add(dz);
+                host.Resize += (s, e) => dz.Location = new Point(Math.Max(0, (host.ClientSize.Width - dz.Width) / 2), Math.Max(T.Dpi(10), (host.ClientSize.Height - dz.Height) / 2 - T.Dpi(20)));
+                crumb.Text = I18n.T("열린 압축 파일이 없습니다");
+                status.Text = "";
+                p.Controls.Add(host); p.Controls.Add(status); p.Controls.Add(pathRow); p.Controls.Add(line); p.Controls.Add(bar);
+                return p;
+            }
+
+            // ── 폴더 트리 · 파일 목록 ──
+            var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = T.Dpi(6), BackColor = t.Window };
+            var body = new Panel { Dock = DockStyle.Fill, BackColor = t.Window, Padding = new Padding(T.Dpi(14), 0, T.Dpi(14), 0) }; body.Controls.Add(split);
+            split.Panel1.BackColor = split.Panel2.BackColor = t.Window;
+            int isz = T.Dpi(18);
+            var il = new ImageList { ImageSize = new Size(isz, isz), ColorDepth = ColorDepth.Depth32Bit };
+            il.Images.Add("arc", Glyph.ArchiveBitmap(isz)); il.Images.Add("dir", Glyph.FolderBitmap(isz));
+            var tree = new TreeView { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = t.Surface, ForeColor = t.Text, Font = t.Font, HideSelection = false, ShowLines = false, FullRowSelect = true, ItemHeight = T.Dpi(26), ImageList = il, Indent = T.Dpi(16) };
+            tree.HandleCreated += (s, e) => { try { SetWindowTheme(tree.Handle, t.Dark ? "DarkMode_Explorer" : "Explorer", null); } catch { } };
+            var tframe = new Panel { Dock = DockStyle.Fill, BackColor = t.Border, Padding = new Padding(1) };
+            tframe.Controls.Add(tree); split.Panel1.Controls.Add(tframe);
+
+            var list = new TList { Sortable = true, AllowDrop = true };
+            list.Col("이름", 250).Col("크기", 90, 1).Col("압축 크기", 90, 1).Col("비율", 56, 1).Col("수정한 날짜", 130);
+            list.SetRowHeight(28);
+            list.IconPainter = (g, r, row) => { if (row.Tag is DirTag) Glyph.Folder(g, r); else if (row.Tag is ZEntry z) Glyph.File(g, r, z.Name); };
+            var frame = new Panel { Dock = DockStyle.Fill, BackColor = t.Border, Padding = new Padding(1) };
+            list.Dock = DockStyle.Fill; frame.Controls.Add(list); split.Panel2.Controls.Add(frame);
+            split.HandleCreated += (s, e) => BeginInvoke(new Action(() => { try { split.Panel1MinSize = T.Dpi(120); split.SplitterDistance = T.Dpi(230); } catch { } }));
+            list.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
+            list.DragDrop += (s, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] fs && fs.Length > 0) BeginInvoke(new Action(() => DropOnBrowse(fs))); };
+
+            p.Controls.Add(body); p.Controls.Add(status); p.Controls.Add(pathRow); p.Controls.Add(line); p.Controls.Add(bar);
+
+            // 폴더 모으기 (항목 이름의 앞부분 + 폴더 항목)
+            var dirs = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var en in _arc.Entries)
+            {
+                string d = en.IsDir ? en.Name.TrimEnd('/') : Parent(en.Name);
+                while (d.Length > 0 && dirs.Add(d)) d = Parent(d);
+            }
+            if (_dir.Length > 0 && !dirs.Contains(_dir)) _dir = "";
+            var nodes = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
+            var rootN = new TreeNode(Path.GetFileName(_arc.Path)) { Tag = "", ImageKey = "arc", SelectedImageKey = "arc" };
+            nodes[""] = rootN;
+            foreach (var d in dirs)
+            {
+                var n = new TreeNode(Leaf(d)) { Tag = d, ImageKey = "dir", SelectedImageKey = "dir" };
+                nodes[d] = n; (nodes.TryGetValue(Parent(d), out var par) ? par : rootN).Nodes.Add(n);
+            }
+            tree.Nodes.Add(rootN); rootN.Expand();
+            bool syncing = false;
 
             void Fill()
             {
                 string q = search.Box.Text.Trim();
-                list.SetRows(_arc.Entries.Where(e => !e.IsDir && (q == "" || e.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)).Select(e =>
-                    new TRow(e, e.Name + (e.Encrypted ? "  🔒" : ""), Kit.Size(e.USize), e.CSize >= 0 ? Kit.Size(e.CSize) : "", e.CSize >= 0 && e.USize > 0 ? (e.CSize * 100 / e.USize) + "%" : "", e.Time == default ? "" : e.Time.ToString("yyyy-MM-dd HH:mm"))
-                        .K(e.Name, e.USize, e.CSize, e.USize > 0 ? e.CSize * 100 / e.USize : 0, e.Time)));
+                var rows = new List<TRow>();
+                if (q.Length > 0)
+                {
+                    foreach (var en in _arc.Entries.Where(x => !x.IsDir && x.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)) rows.Add(FileRow(en, en.Name));
+                    crumb.Text = I18n.F("'{0}' 찾은 결과", q);
+                }
+                else
+                {
+                    foreach (var d in dirs.Where(x => string.Equals(Parent(x), _dir, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        string pre = d + "/";
+                        var under = _arc.Entries.Where(x => !x.IsDir && x.Name.StartsWith(pre, StringComparison.OrdinalIgnoreCase)).ToList();
+                        long us = under.Sum(x => x.USize), cs = under.Sum(x => Math.Max(0, x.CSize));
+                        var tag = new DirTag { Path = d, Size = us, Files = under.Count };
+                        rows.Add(new TRow(tag, Leaf(d), Kit.Size(us), cs > 0 ? Kit.Size(cs) : "", us > 0 && cs > 0 ? (cs * 100 / us) + "%" : "", "")
+                            .K("0" + Leaf(d).ToLowerInvariant(), -1L, -1L, -1L, DateTime.MinValue));
+                    }
+                    foreach (var en in _arc.Entries.Where(x => !x.IsDir && string.Equals(Parent(x.Name), _dir, StringComparison.OrdinalIgnoreCase))) rows.Add(FileRow(en, Leaf(en.Name)));
+                    crumb.Text = Path.GetFileName(_arc.Path) + (_dir.Length > 0 ? "  ›  " + _dir.Replace("/", "  ›  ") : "");
+                }
+                list.SetRows(rows);
+                upB.Enabled = _dir.Length > 0 && q.Length == 0;
+                if (nodes.TryGetValue(_dir, out var node) && tree.SelectedNode != node) { syncing = true; tree.SelectedNode = node; node.EnsureVisible(); syncing = false; }
             }
+            TRow FileRow(ZEntry e, string shown) =>
+                new TRow(e, shown + (e.Encrypted ? "  🔒" : ""), Kit.Size(e.USize), e.CSize >= 0 ? Kit.Size(e.CSize) : "", e.CSize >= 0 && e.USize > 0 ? (e.CSize * 100 / e.USize) + "%" : "", e.Time == default ? "" : e.Time.ToString("yyyy-MM-dd HH:mm"))
+                    .K("1" + shown.ToLowerInvariant(), e.USize, e.CSize, e.USize > 0 ? e.CSize * 100 / e.USize : 0, e.Time);
+            void Go(string d) { _dir = d; search.Box.Text = ""; Fill(); }
+
+            tree.AfterSelect += (s, e) => { if (!syncing && e.Node?.Tag is string d && d != _dir) Go(d); };
+            upB.Click += (s, e) => { if (_dir.Length > 0) Go(Parent(_dir)); };
+            search.Box.TextChanged += (s, e) => Fill();
             Fill();
+
             string kind = _arc.Kind == ArcKind.Zip ? (_arc.Native ? "ZIP" : I18n.T("ZIP (tar 로 풂)")) : Path.GetExtension(_arc.Path).TrimStart('.').ToUpperInvariant();
             long packed = _arc.Packed;
             status.Text = I18n.F("{0} · 파일 {1}개 · {2} → {3} ({4}%)", kind, _arc.FileCount.ToString("N0"), Kit.Size(_arc.Total), Kit.Size(packed), _arc.Total > 0 ? packed * 100 / _arc.Total : 100);
-            search.Box.TextChanged += (s, e) => Fill();
-            all.Click += (s, e) => { var r = Ops.ExtractUi(this, _arc.Path, null, null, null, true, _arc); if (r != null) Banner(I18n.F("풀었음 — {0}", Ops.Summary(r)), ("열기", () => Kit.Open(r.Output), true), ("닫기", () => Banner(null), false)); };
-            sel.Click += (s, e) => ExtractSelected(list);
-            test.Click += (s, e) => Ops.TestUi(this, _arc);
+
+            allB.Click += (s, e) => { var r = Ops.ExtractUi(this, _arc.Path, null, null, null, true, _arc); if (r != null) Banner(I18n.F("풀었음 — {0}", Ops.Summary(r)), ("열기", () => Kit.Open(r.Output), true), ("닫기", () => Banner(null), false)); };
+            selB.Click += (s, e) => ExtractSelected(list);
+            testB.Click += (s, e) => Ops.TestUi(this, _arc);
+            revB.Click += (s, e) => Kit.Reveal(_arc.Path);
+            infoB.Click += (s, e) =>
+            {
+                int enc = _arc.Entries.Count(x => x.Encrypted);
+                Dialogs.Info(this, I18n.F("형식: {0}\n파일 {1}개 · 폴더 {2}개\n원래 크기 {3} → 압축 {4} ({5}%)\n암호 걸린 파일 {6}개\n\n{7}", kind, _arc.FileCount.ToString("N0"), dirs.Count, Kit.Size(_arc.Total), Kit.Size(packed), _arc.Total > 0 ? packed * 100 / _arc.Total : 100, enc, _arc.Path), Path.GetFileName(_arc.Path));
+            };
             addB.Click += (s, e) =>
             {
                 using (var d = new OpenFileDialog { Multiselect = true, Title = I18n.F("{0} 에 넣을 파일", Path.GetFileName(_arc.Path)) })
                     if (d.ShowDialog(this) == DialogResult.OK) AddToZip(d.FileNames);
             };
             delB.Click += (s, e) => DeleteFromZip(list);
-            list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && Editable) DeleteFromZip(list); };
-            list.RowActivated += r => OpenEntry((ZEntry)r.Tag);
+            list.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Delete && Editable) DeleteFromZip(list);
+                else if (e.KeyCode == Keys.Back && _dir.Length > 0) { Go(Parent(_dir)); e.Handled = true; }
+            };
+            list.RowActivated += r => { if (r.Tag is DirTag d) Go(d.Path); else if (r.Tag is ZEntry z) OpenEntry(z); };
             list.RowMenu = r =>
             {
                 var m = new ContextMenuStrip();
-                m.Items.Add(I18n.T("열기"), null, (s2, e2) => OpenEntry((ZEntry)r.Tag));
+                if (r.Tag is DirTag d) m.Items.Add(I18n.T("열기"), null, (s2, e2) => Go(d.Path));
+                else m.Items.Add(I18n.T("열기"), null, (s2, e2) => OpenEntry((ZEntry)r.Tag));
                 m.Items.Add(I18n.T("고른 항목 풀기…"), null, (s2, e2) => ExtractSelected(list));
                 if (Editable) { m.Items.Add(new ToolStripSeparator()); m.Items.Add(I18n.T("ZIP 에서 지우기"), null, (s2, e2) => DeleteFromZip(list)); }
                 return m;
             };
             return p;
+        }
+
+        void DropOnBrowse(string[] fs)
+        {
+            if (Editable && (fs.Length > 1 || !Archive.IsArchive(fs[0])) && Dialogs.Choose(this, I18n.F("{0}개 항목을 {1} 에 넣을까요, 새 압축 파일로 만들까요?", fs.Length, Path.GetFileName(_arc.Path)), "이 ZIP 에 넣기", "새로 압축") == 0) AddToZip(fs);
+            else if (Archive.IsArchive(fs[0])) OpenArchive(fs[0]);
+            else Compress(fs);
+        }
+
+        /// <summary>고른 줄의 항목 이름 (폴더는 안의 파일 전부)</summary>
+        List<string> SelNames(TList list)
+        {
+            var r = new List<string>();
+            foreach (var row in list.SelectedRows)
+            {
+                if (row.Tag is ZEntry z) r.Add(z.Name);
+                else if (row.Tag is DirTag d) r.AddRange(_arc.Entries.Where(x => x.Name.StartsWith(d.Path + "/", StringComparison.OrdinalIgnoreCase)).Select(x => x.Name));
+            }
+            return r.Distinct().ToList();
         }
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
@@ -261,7 +397,7 @@ namespace ZipNow
         void DeleteFromZip(TList list)
         {
             if (!Editable) return;
-            var names = list.SelectedRows.Select(r => ((ZEntry)r.Tag).Name).ToList();
+            var names = SelNames(list);
             if (names.Count == 0) { Dialogs.Info(this, "지울 항목을 고르세요 (Ctrl · Shift 로 여러 개)."); return; }
             if (!Dialogs.Confirm(this, I18n.F("{0} 에서 {1}개 항목을 지울까요? 되돌릴 수 없습니다.", Path.GetFileName(_arc.Path), names.Count), "지우기", "취소", true)) return;
             var path = _arc.Path;
@@ -272,7 +408,7 @@ namespace ZipNow
 
         void ExtractSelected(TList list)
         {
-            var names = list.SelectedRows.Select(r => ((ZEntry)r.Tag).Name).ToList();
+            var names = SelNames(list);
             if (names.Count == 0) { Dialogs.Info(this, "풀 항목을 고르세요 (Ctrl · Shift 로 여러 개)."); return; }
             using (var d = new FolderBrowserDialog { Description = I18n.F("{0}개 항목을 풀 폴더", names.Count), SelectedPath = Path.GetDirectoryName(_arc.Path) })
             {
@@ -334,6 +470,7 @@ namespace ZipNow
         // DevShot 용
         public static void Demo()
         {
+            _dir = "프로젝트";
             _recent.Clear();
             _recent.Add(("사진 2026.zip 만듦 — 3.8 GB → 3.6 GB · 4.1초", @"C:\Users\Public\사진 2026.zip"));
             _recent.Add(("project-src.tar.zst 만듦 — 812 MB → 96.4 MB · 1.3초", @"C:\Users\Public\project-src.tar.zst"));

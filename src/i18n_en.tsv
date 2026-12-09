@@ -175,3 +175,22 @@ ZIP 에서 지우기	Delete from ZIP
 {0} 에서 {1}개 항목을 지울까요? 되돌릴 수 없습니다.	Delete {1} entries from {0}? This cannot be undone.
 {0}개 항목을 {1} 에 넣었습니다	Added {0} items to {1}
 {0} 에서 {1}개 항목을 지웠습니다	Deleted {1} entries from {0}
+골라 풀기	Extract selected
+위치 보기	Show in folder
+파일 압축…	Compress files…
+폴더 압축…	Compress a folder…
+압축 설정…	Compression settings…
+압축 파일을 열거나 여기에 끌어다 놓으세요	Open an archive or drag it here
+압축 파일 → 안을 보고 골라서 풀기   ·   파일 · 폴더 → 새로 압축	Archive → browse and extract what you need   ·   Files · folders → new archive
+'{0}' 찾은 결과	Results for '{0}'
+형식: {0}
+파일 {1}개 · 폴더 {2}개
+원래 크기 {3} → 압축 {4} ({5}%)
+암호 걸린 파일 {6}개
+
+{7}	Format: {0}
+{1} files · {2} folders
+Original {3} → packed {4} ({5}%)
+Encrypted files: {6}
+
+{7}
