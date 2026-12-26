@@ -287,9 +287,7 @@ namespace ZipNow
             var names = a.Count > 1 ? a.Skip(1).ToList() : null;
             var arc = Archive.Open(path, pw);
             if (arc.Kind == ArcKind.Zip && arc.Encrypted && string.IsNullOrEmpty(pw)) { Cli.Err(I18n.T("암호가 걸린 압축 파일입니다. -p 암호 로 알려 주세요.")); return 2; }
-#if !LINUX
             if (arc.Kind == ArcKind.Zip && arc.Native && arc.Encrypted && !Zip.TryPassword(arc.Path, arc.Entries, pw)) { Cli.Err(I18n.T("암호가 틀렸습니다")); return 3; }
-#endif
             string dest = test ? null : outDir != null ? Path.GetFullPath(outDir) : Archive.Dest(arc, here ? "here" : folder ? "folder" : "smart", Environment.CurrentDirectory);
             var conflict = Cli.Yes ? Conflict.Overwrite : skip ? Conflict.Skip : ren ? Conflict.Rename : Conflict.Skip;
             if (!test && !Cli.Yes && !skip && !ren)
@@ -319,7 +317,11 @@ namespace ZipNow
         static int Formats()
         {
             Cli.Out(I18n.T("만들기") + ": " + string.Join("  ", Tar.Formats().Select(f => f.name)) + "  " + (Tar.Available ? I18n.T("(ZIP 암호는 AES-256)") : ""));
+#if LINUX
+            Cli.Out(I18n.T("풀기") + ": zip 7z rar tar gz tgz xz bz2 zst" + (La.Ok ? " cab iso cpio lzh" : "  " + I18n.T("(cab · iso · lzh 는 libarchive 를 설치하면)")));
+#else
             Cli.Out(I18n.T("풀기") + ": zip" + (Tar.Available ? " 7z rar tar gz tgz xz bz2 zst cab iso cpio lzh" : " gz"));
+#endif
             Cli.Out("tar: " + (Tar.Available ? Tar.Version.Split('\n')[0] : I18n.T("없음 (Windows 10 1803 이상에 들어 있음)")));
             Cli.Out(I18n.F("스레드: {0}", Zip.Threads));
             return 0;

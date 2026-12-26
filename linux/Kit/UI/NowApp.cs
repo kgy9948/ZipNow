@@ -47,7 +47,7 @@ namespace NowKit
                 I18n.Init(Kit.Get("lang", "auto")); bool way = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")); Console.Error.WriteLine(I18n.Tx(way ? "XWayland 가 필요합니다 (DISPLAY 가 비어 있습니다). 배포판의 xwayland 꾸러미를 설치하고 다시 로그인하세요." : "화면이 없습니다 (DISPLAY 가 비어 있습니다).", way ? "XWayland is required (DISPLAY is empty). Install your distribution's xwayland package and log in again." : "No display (DISPLAY is empty).") + (meta.Cli ? "\n" + I18n.Tx("명령줄로 쓰려면: ", "For command line use: ") + meta.Cmd + " help" : "")); return 1;
             }
             Args = args.Where(a => a is not ("--minimized" or "--software")).ToArray(); Minimized = args.Contains("--minimized"); if (Single && !SingleInstance.Acquire(Args)) return 0;
-            FirstRun = Kit.FirstTime || !Kit.GetBool("wizard.done", true); if (Kit.Get("ui.scale") is { Length: > 0 } sc) Environment.SetEnvironmentVariable("AVALONIA_GLOBAL_SCALE_FACTOR", sc); if (meta.CanAutostart) Autostart.Heal();
+            FirstRun = Kit.FirstTime || !Kit.GetBool("wizard.done", true); if (Kit.Get("ui.scale") is { Length: > 0 } sc) Environment.SetEnvironmentVariable("AVALONIA_GLOBAL_SCALE_FACTOR", sc); if (meta.CanAutostart) Autostart.Heal(); SelfMenu.Heal();
             try
             {
                 bool soft = args.Contains("--software") || Environment.GetEnvironmentVariable("NOW_SOFTWARE") == "1"; var x = new X11PlatformOptions { EnableIme = true, EnableSessionManagement = false, WmClass = meta.Cmd, UseDBusMenu = false }; if (soft) x.RenderingMode = new[] { X11RenderingMode.Software };
@@ -77,7 +77,7 @@ namespace NowKit
 
         public static void ShowMain() { if (Main == null) return; Main.Show(); if (Main.WindowState == WindowState.Minimized) Main.WindowState = WindowState.Normal; Main.Activate(); }
         public static void Exit() { Tray.Hide(); Dispatcher.UIThread.Post(() => _life?.Shutdown()); }
-        public static void Restart() { Kit.RelaunchAfterExit(Kit.LaunchPath); if (Main is KitWindow k) k.QuitForUpdate(); else Exit(); }
+        public static void Restart() { Kit.RelaunchAfterExit(Kit.LaunchPath, Main is { IsVisible: false } ? new[] { "--minimized" } : Array.Empty<string>()); if (Main is KitWindow k) k.QuitForUpdate(); else Exit(); }
         public static async Task Copy(string s) { if (Shot.On) return; try { var c = Main?.Clipboard; if (c != null) await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(c, s); } catch (Exception ex) { Kit.Log("복사 실패: " + ex.Message); } }
         public static void Oops(Exception ex) { Kit.Log("오류: " + ex); _ = Dialogs.Error(Main, I18n.T("예상하지 못한 오류가 났습니다.") + "\n\n" + Kit.Why(ex)); }
         /// <summary>오픈소스 고지 (빌드할 때 넣은 THIRD-PARTY.txt)</summary>
@@ -85,14 +85,14 @@ namespace NowKit
 
         internal static void Start(IApplicationLifetime l)
         {
-            if (l is not IClassicDesktopStyleApplicationLifetime d) return; _life = d; Dispatcher.UIThread.UnhandledException += (s, e) => { e.Handled = true; Oops(e.Exception); }; Kit.OpenFailed = t => Dispatcher.UIThread.Post(() => _ = Dialogs.Command(Main, "열 프로그램(xdg-open)을 찾지 못했습니다. 아래 주소를 직접 열어 주세요.", t));
+            if (l is not IClassicDesktopStyleApplicationLifetime d) return; _life = d; Dispatcher.UIThread.UnhandledException += (s, e) => { e.Handled = true; Oops(e.Exception); }; Updater.HiddenNow = () => Main is { IsVisible: false }; Kit.OpenFailed = t => Dispatcher.UIThread.Post(() => _ = Dialogs.Command(Main, "열 프로그램(xdg-open)을 찾지 못했습니다. 아래 주소를 직접 열어 주세요.", t));
             Support.Screens = () => Main == null ? "" : string.Join(", ", Main.Screens.All.Select(x => x.Bounds.Width + "x" + x.Bounds.Height + " @" + x.Scaling.ToString("0.##")));
             Dispatcher.UIThread.Post(async () =>
             {
                 try
                 {
-                    if (Gate != null && !await Gate()) { d.Shutdown(); return; } Main = _make(); d.MainWindow = Main; Main.Closed += (s, e) => { Tray.Hide(); d.Shutdown(); }; bool tray = (Main as KitWindow)?.HideOnClose == true && Tray.Available; if (Minimized && !tray) Main.WindowState = WindowState.Minimized; if (!(Minimized && tray)) Main.Show();
-                    if (Single) SingleInstance.Listen((cwd, a) => Dispatcher.UIThread.Post(() => { ShowMain(); (Main as KitWindow)?.OnSecondInstance(cwd, a); })); if (NoKoreanFont && Main is KitWindow k && !I18n.En) k.Banner("No Korean font found. Install fonts-noto-cjk (or noto-fonts-cjk) and restart.");
+                    if (Gate != null && !await Gate()) { d.Shutdown(); return; } Main = _make(); d.MainWindow = Main; Main.Closed += (s, e) => { Tray.Hide(); d.Shutdown(); }; bool tray = (Main as KitWindow)?.HideOnClose == true && (Minimized ? await Tray.Wait() : Tray.Available); if (Minimized && !tray) { Main.WindowState = WindowState.Minimized; X11Help.Iconic(Main); } if (!(Minimized && tray)) Main.Show();
+                    if (Single) SingleInstance.Listen((cwd, a, start) => Dispatcher.UIThread.Post(() => { ShowMain(); X11Help.Front(Main, start); (Main as KitWindow)?.OnSecondInstance(cwd, a); })); X11Help.Done(SingleInstance.StartId); _ = Task.Run(Updater.Sweep); if (Kit.Meta.OldNames.Length > 0) _ = Task.Run(TakeOver.Entries); if (NoKoreanFont && Main is KitWindow k && !I18n.En) k.Banner("No Korean font found. Install fonts-noto-cjk (or noto-fonts-cjk) and restart.");
                 }
                 catch (Exception ex) { Kit.Log("창 만들기 실패: " + ex); Console.Error.WriteLine(ex.GetBaseException().Message); d.Shutdown(1); }
             });
@@ -103,7 +103,7 @@ namespace NowKit
     {
         public override void Initialize()
         {
-            Name = Kit.Meta.Title; I18n.Init(NowApp.NoKoreanFont && Kit.Get("lang", "auto") == "auto" ? "en" : Kit.Get("lang", "auto")); var c = T.From(Kit.Meta.Brand); var f = new FluentTheme(); f.Palettes[Avalonia.Styling.ThemeVariant.Light] = new ColorPaletteResources { Accent = c }; f.Palettes[Avalonia.Styling.ThemeVariant.Dark] = new ColorPaletteResources { Accent = c }; Styles.Add(f); T.Resources(Resources); ThemeUi.Register(); SystemTheme.Init(); T.Apply();
+            Name = Kit.Meta.Title; I18n.Init(NowApp.NoKoreanFont && Kit.Get("lang", "auto") == "auto" ? "en" : Kit.Get("lang", "auto")); var c = T.From(Kit.Meta.Brand); var f = new FluentTheme(); f.Palettes[Avalonia.Styling.ThemeVariant.Light] = new ColorPaletteResources { Accent = c }; f.Palettes[Avalonia.Styling.ThemeVariant.Dark] = new ColorPaletteResources { Accent = Kit.Meta.BrandDark.IsEmpty ? c : T.From(Kit.Meta.BrandDark) }; Styles.Add(f); T.Resources(Resources); ThemeUi.Register(); SystemTheme.Init(); T.Apply();
         }
         public override void OnFrameworkInitializationCompleted() { NowApp.Start(ApplicationLifetime); base.OnFrameworkInitializationCompleted(); }
     }

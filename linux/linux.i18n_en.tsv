@@ -85,3 +85,19 @@ RAR 로 만들려면 rar 명령이 필요합니다 (RAR 은 압축 방식이 공
 압축이 끝나면 원본 파일 · 폴더를 휴지통으로 보냅니다. 휴지통에서 되살릴 수 있지만, 휴지통을 비우면 되돌릴 수 없습니다. 켤까요?	When compression finishes, the original files and folders are moved to the trash. You can restore them from there until the trash is emptied. Turn this on?
 한글이 든 암호는 Windows 프로그램에서 열리지 않을 수 있습니다. 함께 쓸 파일이면 영문 · 숫자 암호를 권합니다.	Passwords with Korean letters may not open in Windows programs. For files you share, use letters and digits.
 7z 를 만들려면 libarchive 나 7-Zip 이 필요합니다 (libarchive13 또는 7zip 꾸러미).	Creating 7z needs libarchive or 7-Zip (package libarchive13 or 7zip).
+손상된 압축 파일은 고칠 수 없습니다	A damaged archive can't be changed
+손상됨: 찾아낸 항목만 보입니다	Damaged: only the items that were found are shown
+받은 {0} 을(를) 자동으로 풀었습니다 — {1}	Extracted {0} automatically — {1}
+압축 파일이 손상되었습니다 (안의 tar 를 읽을 수 없음)	The archive is damaged (the tar inside can't be read)
+디스크가 연결된 폴더라 휴지통으로 보낼 수 없습니다	This folder is a mounted disk and can't go to the trash
+이 디스크에는 휴지통을 만들 수 없습니다	This disk can't have a trash folder
+휴지통 폴더를 쓸 수 없습니다: {0}	The trash folder can't be used: {0}
+디스크에 남은 공간이 모자랍니다. {0} 이(가) 필요한데 {1} 남았습니다. 아무것도 풀지 않았습니다.	Not enough disk space: {0} needed, {1} free. Nothing was extracted.
+같은 이름의 파일이 있어 폴더를 만들지 못했습니다	A file with this name is in the way, so the folder wasn't created
+가리키는 파일이 없습니다: {0}	The file it points to is missing: {0}
+링크 {0}개는 푼 폴더 밖을 가리킵니다 (그대로 만들었습니다): {1}	{0} link(s) point outside the extracted folder (created as they are): {1}
+이 시스템에는 libarchive 가 없어 .xz 의 확인 값은 견주지 못했습니다	libarchive is missing on this system, so the .xz checksum could not be compared
+7-Zip 으로는 서로 다른 폴더의 같은 이름을 함께 넣을 수 없습니다. ZIP 을 쓰세요.	7-Zip can't pack equal names from different folders together. Use ZIP.
+이모지가 든 이름이 너무 많아 7-Zip 으로 넣을 수 없습니다. ZIP 을 쓰세요.	Too many names with emoji to pass to 7-Zip. Use ZIP.
+tar.xz 를 만들려면 libarchive 나 xz 가 필요합니다 (libarchive13 또는 xz-utils 꾸러미).	Making tar.xz needs libarchive or xz (package libarchive13 or xz-utils).
+(cab · iso · lzh 는 libarchive 를 설치하면)	(cab, iso and lzh with libarchive installed)

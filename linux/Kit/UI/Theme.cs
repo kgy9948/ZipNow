@@ -78,9 +78,9 @@ namespace NowKit.UI
             Color accent = b.Accent, hover = b.AccentHover, at = b.AccentText, sel = b.SidebarSel, selText = b.SidebarSelText, mark = b.Marker;
             if (b.Simple)
             {
-                var c = From(Kit.Meta.Brand); accent = b.Dark ? Mix(c, Colors.White, 0.08) : Mix(c, Colors.Black, 0.06); mark = Mix(b.Window, accent, b.Dark ? 0.22 : 0.12);
+                bool own = !Kit.Meta.BrandDark.IsEmpty; var c = From(own && b.Dark ? Kit.Meta.BrandDark : Kit.Meta.Brand); accent = own ? c : b.Dark ? Mix(c, Colors.White, 0.08) : Mix(c, Colors.Black, 0.06); mark = Mix(b.Window, accent, b.Dark ? 0.22 : 0.12);
                 // 밝은 앱 색 위의 흰 글자가 읽히게: 대비가 모자라면 검은 글자
-                at = Luma(accent) > 0.62 ? Color.FromRgb(20, 20, 24) : Colors.White; hover = Mix(accent, Colors.White, 0.12); if (!b.Dark) { sel = Mix(c, Colors.White, 0.88); selText = Mix(c, Colors.Black, 0.35); }
+                at = own ? b.Dark ? Color.FromRgb(0x10, 0x11, 0x14) : Colors.White : Luma(accent) > 0.62 ? Color.FromRgb(20, 20, 24) : Colors.White; hover = Mix(accent, Colors.White, 0.12); if (!b.Dark) { sel = Mix(c, Colors.White, 0.88); selText = Mix(c, Colors.Black, 0.35); }
             }
             Cur = b; void S(SolidColorBrush q, Color c) { if (q.Color != c) q.Color = c; } var acc2 = b.Simple ? accent : b.Accent2;
             S(Window, b.Window); S(Surface, b.Surface); S(Surface2, b.Surface2); S(Border, b.Border); S(Text, b.Text); S(SubText, b.SubText); S(Accent, accent); S(AccentText, at); S(AccentHover, hover); S(Accent2, acc2); S(Marker, mark); S(Sidebar, b.Sidebar); S(SidebarText, b.SidebarText); S(SidebarSel, sel); S(SidebarSelText, selText);

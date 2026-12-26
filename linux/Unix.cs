@@ -18,6 +18,7 @@ namespace ZipNow
     {
         [DllImport("libc", SetLastError = true)] static extern int statx(int dir, byte* path, int flags, uint mask, byte* buf);
         [DllImport("libc", SetLastError = true)] static extern int link([MarshalAs(UnmanagedType.LPUTF8Str)] string from, [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
+        [DllImport("libc", SetLastError = true)] static extern int lchown([MarshalAs(UnmanagedType.LPUTF8Str)] string path, uint uid, uint gid);
         [DllImport("libc", SetLastError = true)] static extern int setpriority(int which, uint who, int prio);
         [DllImport("libc", SetLastError = true)] static extern long syscall(long n, long a, long b, long c);
         [DllImport("libc")] public static extern IntPtr newlocale(int mask, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, IntPtr b);
@@ -43,6 +44,21 @@ namespace ZipNow
             FileSystemInfo f = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path); if (follow && f.LinkTarget != null) f = f.ResolveLinkTarget(true) ?? f; if (!f.Exists && f.LinkTarget == null) return null;
             uint m = OperatingSystem.IsWindows() ? (f is DirectoryInfo ? 0x1EDu : 0x1A4u) : (uint)f.UnixFileMode; bool l = f.LinkTarget != null; return new St { Mode = m & 0xFFF | (l ? St.Lnk : f is DirectoryInfo ? St.Dir : St.Reg), Size = f is FileInfo i && !l ? i.Length : 0, Time = f.LastWriteTime, Links = 1 };
         }
+        [DllImport("libc", SetLastError = true)] static extern int rename([MarshalAs(UnmanagedType.LPUTF8Str)] string from, [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
+        /// <summary>이름만 바꿈: 다른 디스크면 복사하지 않고 실패</summary>
+        public static void Rename(string from, string to) { if (rename(from, to) != 0) { int e = Marshal.GetLastPInvokeError(); if (e is 1 or 13) throw new UnauthorizedAccessException(); throw new IOException(Marshal.GetPInvokeErrorMessage(e), e); } }
+        [DllImport("libc", SetLastError = true)] static extern int renameat2(int d1, [MarshalAs(UnmanagedType.LPUTF8Str)] string from, int d2, [MarshalAs(UnmanagedType.LPUTF8Str)] string to, uint flags); static readonly object One = new();
+        /// <summary>그 자리가 비어 있을 때만 이름을 바꿈 (차 있으면 false). .NET 의 File.Move 는 vfat 등에서 '있는지 보고 바꾸기' 라, 여러 스레드가 한꺼번에 하면 하나가 다른 하나를 덮음</summary>
+        public static bool RenameNew(string from, string to)
+        {
+            try { if (renameat2(-100, from, -100, to, 1) == 0) return true; int e = Marshal.GetLastPInvokeError(); if (e == 17) return false; if (e is not (22 or 38 or 95)) { if (e is 1 or 13) throw new UnauthorizedAccessException(); throw new IOException(Marshal.GetPInvokeErrorMessage(e), e); } } catch (EntryPointNotFoundException) { }
+            lock (One) { if (Stat(to) != null) return false; Rename(from, to); return true; }
+        }
+        /// <summary>주인 바꾸기 (링크면 링크 자신의). 권한이 없으면 그대로</summary>
+        public static void Chown(string path, long uid, long gid) { try { lchown(path, (uint)uid, (uint)gid); } catch (EntryPointNotFoundException) { } }
+        [DllImport("libc", SetLastError = true)] static extern int utimensat(int dir, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, long* ts, int flags);
+        /// <summary>링크 자신의 시간</summary>
+        public static void LinkTime(string path, DateTime t) { try { long k = (t.ToUniversalTime() - DateTime.UnixEpoch).Ticks, s = Math.DivRem(k, TimeSpan.TicksPerSecond, out long r); if (r < 0) { s--; r += TimeSpan.TicksPerSecond; } long* v = stackalloc long[4] { s, r * 100, s, r * 100 }; utimensat(-100, path, v, 0x100); } catch (EntryPointNotFoundException) { } }
         public static bool HardLink(string from, string to) { try { return link(from, to) == 0; } catch (EntryPointNotFoundException) { return false; } catch (DllNotFoundException) { return false; } }
 
         /// <summary>새 파일 권한에서 빠지는 비트 (umask)</summary>

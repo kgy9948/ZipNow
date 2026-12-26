@@ -44,9 +44,14 @@ namespace NowKit.UI
             SizeChanged += (s, e) => _shell.Resize(e.NewSize.Width); Updater.StateChanged += () => Dispatcher.UIThread.Post(OnUpdateState); Kit.RebuildRequested += () => Dispatcher.UIThread.Post(Rebuild); Activated += (s, e) => SystemTheme.Recheck();
             KeyDown += (s, e) => { if (!Body.IsEnabled) return; if (e.KeyModifiers == KeyModifiers.Control && e.Key >= Key.D1 && e.Key <= Key.D9) { var l = Pages.Where(p => !p.Sep).ToList(); int i = e.Key - Key.D1; if (i < l.Count) { ShowPage(l[i].Key); e.Handled = true; } } else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Q) { e.Handled = true; Quit(); } };
             Opened += (s, e) => { Fit(); if (Page == null) ShowPage(Pages.FirstOrDefault(p => !p.Sep)?.Key); OnUpdateState(); if (!_booted) { _booted = true; NowBoot.Play(this, () => Dispatcher.UIThread.Post(async () => { await Start(); })); } };
-            Closing += (s, e) => { if (_quitting || Shot.On) return; if (HideOnClose && e.CloseReason is WindowCloseReason.WindowClosing) { e.Cancel = true; Hide(); return; } InstallOnExit(); };
+            Closing += (s, e) => { if (_quitting || Shot.On) return; if (Working > 0 && e.CloseReason is WindowCloseReason.WindowClosing) { e.Cancel = true; Toast("하던 일이 끝나거나 취소한 뒤에 닫을 수 있습니다."); return; } if (HideOnClose && e.CloseReason is WindowCloseReason.WindowClosing) { e.Cancel = true; Hide(); return; } if (!_left && e.CloseReason is WindowCloseReason.WindowClosing && MustAsk) { e.Cancel = true; Leave(Close); return; } InstallOnExit(); };
         }
         bool _booted, _quitting;
+        /// <summary>닫기 전에 물어볼 것이 있나 (저장하지 않은 것 등) · 묻고 닫아도 되는지. 로그아웃 · 전원 끄기 때는 묻지 않으므로, 잃으면 안 되는 것은 미리 디스크에</summary>
+        protected virtual bool MustAsk => false; protected virtual Task<bool> AskLeave() => Task.FromResult(true); bool _left, _leaving;
+        async void Leave(Action go) { if (_leaving) return; _leaving = true; try { if (await AskLeave()) { _left = true; go(); } } catch (Exception ex) { NowApp.Oops(ex); } finally { _leaving = false; } }
+        /// <summary>진행 창과 함께 하고 있는 일의 수 (그동안은 창을 닫지 않음)</summary>
+        internal int Working;
         /// <summary>화면보다 크면 줄임</summary>
         void Fit() { if (Shot.On) return; var a = Screens.ScreenFromWindow(this)?.WorkingArea; if (a == null) return; double w = a.Value.Width / DesktopScaling, h = a.Value.Height / DesktopScaling; if (Width > w - 20) Width = Math.Max(MinWidth, w - 20); if (Height > h - 60) Height = Math.Max(MinHeight, h - 60); }
         /// <summary>부팅 화면이 걷힌 뒤 한 번: 처음 설정 → OnReady → 업데이트 확인</summary>
@@ -54,7 +59,7 @@ namespace NowKit.UI
         /// <summary>창이 뜨고 처음 설정까지 끝난 뒤 한 번 (목록 받기 등)</summary>
         protected virtual Task OnReady() => Task.CompletedTask;
         /// <summary>숨기지 않고 정말 끝냄</summary>
-        public void Quit() { if (!_quitting) { InstallOnExit(); _quitting = true; } NowApp.Exit(); }
+        public void Quit() { if (!_left && !_quitting && MustAsk) { Leave(Quit); return; } if (!_quitting) { InstallOnExit(); _quitting = true; } NowApp.Exit(); }
         public void QuitForUpdate() { _quitting = true; NowApp.Exit(); }
         void InstallOnExit() { if (Updater.Pending != null && Updater.AutoInstall && UpdateBlock == null && Kit.Meta.SelfUpdate) Updater.ApplyPending(false); }
 
@@ -70,7 +75,12 @@ namespace NowKit.UI
         void Nav() => _shell?.Nav();
         public void ShowPage(string key)
         {
-            var p = Pages.FirstOrDefault(x => x.Key == key); if (p == null) return; if (_sc != null && Page != null) _scroll[Page] = _sc.Offset.Y; bool same = Page == key; if (!same) OnLeavePage(Page); Page = key; Nav(); _sc = null;
+            var p = Pages.FirstOrDefault(x => x.Key == key); if (p == null) return; if (_paging) { _next = key; return; } _paging = true; try { Show(p, key); } finally { _paging = false; } if (_next is { } n) { _next = null; if (n != Page) ShowPage(n); }
+        }
+        bool _paging; string _next;   // 페이지를 만드는 동안 또 불리면 다 만든 뒤에: 페이지는 언제나 하나
+        void Show(NavPage p, string key)
+        {
+            if (_sc != null && Page != null) _scroll[Page] = _sc.Offset.Y; bool same = Page == key; if (!same) OnLeavePage(Page); Page = key; Nav(); _sc = null;
             _actions.Clear(); _status = null; _slot = null;
             if (p.Fill != null) { _content.Content = p.Fill(); _shell.Place(_status, _actions, _slot); if (!same) _shell.Settle(_content); return; }
             var s = new StackPanel { Spacing = T.Gap, Margin = _shell.Pad, MaxWidth = _shell.Max, HorizontalAlignment = HorizontalAlignment.Stretch }; p.Cards(s); var sc = _sc = new ScrollViewer { Content = s, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; _content.Content = sc; _shell.Place(_status, _actions, _slot); if (!same) _shell.Settle(s);

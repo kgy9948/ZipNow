@@ -3,7 +3,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType><TargetFramework>net48</TargetFramework><LangVersion>latest</LangVersion><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>ZipNow</RootNamespace><AssemblyName>PackTests</AssemblyName><StartupObject>ZipNow.PackTests</StartupObject><ApplicationManifest>../app.manifest</ApplicationManifest><Version>1.0.0</Version>
-    <DebugType>none</DebugType><NoWarn>CS0108</NoWarn><AppConfig>../App.config</AppConfig><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType><NoWarn>CS0108</NoWarn><AppConfig>../App.config</AppConfig><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath><DefaultItemExcludes>$(DefaultItemExcludes);linux/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />

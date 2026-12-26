@@ -21,11 +21,10 @@ namespace ZipNow
             if (args.Length > 0 && args[0] == "--open") args = args.Skip(1).ToArray(); bool verb = args.Length > 0 && (args[0] == "--compress" || args[0].StartsWith("--extract-") || args[0].StartsWith("--convert-")); if (verb) NowApp.Single = false;
             var meta = new AppMeta
             {
-                Name = "PackRat", Repo = "kgy9948/PackRat", Brand = System.Drawing.Color.FromArgb(0x1F, 0x5B, 0xD8), DescKo = "가볍고 빠른 압축 · 풀기", DescEn = "Light, fast archiver", UpdateKo = "열어 둔 압축 파일 창이 닫힙니다. 파일 관리자 메뉴는 다음에 켤 때 새 버전에 맞춰집니다.", UpdateEn = "The open archive window will close. The file manager menu is refreshed the next time PackRat starts.",
+                Name = "PackRat", OldNames = new[] { "ZipNow" }, Repo = "kgy9948/PackRat", Brand = System.Drawing.Color.FromArgb(0x1F, 0x5B, 0xD8), BrandDark = System.Drawing.Color.FromArgb(0x69, 0x93, 0xEA), DescKo = "가볍고 빠른 압축 · 풀기", DescEn = "Light, fast archiver", UpdateKo = "열어 둔 압축 파일 창이 닫힙니다. 파일 관리자 메뉴는 다음에 켤 때 새 버전에 맞춰집니다.", UpdateEn = "The open archive window will close. The file manager menu is refreshed the next time PackRat starts.",
                 Categories = "Utility;Archiving;Compression;", Mime = string.Join(";", Shell.Mimes) + ";", Boot = () => (BootScene.Light, BootScene.Dark, BootScene.Ms, BootScene.Parts),
             };
-            if (args.Length > 1 && Own.Contains(args[0]) && (File.Exists(args[0]) || Directory.Exists(args[0]))) { Kit.Meta = meta; I18n.Init(Kit.Get("lang", "auto")); return CliMain(args); }   // 'a' · 'x' 라는 파일이 옆에 있어도 명령으로
-            if (args.Length > 1 && args[0] is ("a" or "add" or "c" or "create" or "cv" or "convert") && Array.IndexOf(args, "-p") is > 0 and var pi && pi + 1 < args.Length && args[pi + 1].Any(ch => ch > 126)) { Kit.Meta = meta; I18n.Init(Kit.Get("lang", "auto")); Cli.Err(Zip.PwNote); }
+            if (args.Length > 0 && Own.Contains(args[0])) { Kit.Meta = meta; I18n.Init(Kit.Get("lang", "auto")); Cli.Begin(); return CliMain(args); }   // 받은 인자를 그대로: 암호가 "-y" 처럼 생겼어도 옵션으로 먼저 떼어 내지 않게
             return NowApp.Run(args, meta, () => verb && !Shot.On ? new JobWindow(args[0], args.Skip(1).ToList()) : new MainWindow(), (cmd, a) => Own.Contains(cmd) ? CliMain(a.Prepend(cmd).ToArray()) : null, Help);
         }
         static readonly HashSet<string> Own = new() { "a", "add", "c", "create", "x", "extract", "e", "t", "test", "l", "list", "cv", "convert", "u", "update", "d", "delete", "formats", "shell", "assoc" };

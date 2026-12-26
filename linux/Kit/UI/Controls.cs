@@ -229,7 +229,7 @@ namespace NowKit.UI
     {
         public static MenuFlyout Make(params (string text, string icon, Action act)[] items)
         {
-            var m = new MenuFlyout(); foreach (var (text, icon, act) in items) { if (text == null) { if (m.Items.Count > 0 && m.Items[^1] is not Separator) m.Items.Add(new Separator()); continue; } var a = act; var i = new MenuItem { Header = I18n.T(text), IsEnabled = act != null, FontSize = T.FontSize }; if (icon != null) i.Icon = new TIcon(icon, 16); if (a != null) i.Click += (s, e) => a(); m.Items.Add(i); } return m;
+            var m = new MenuFlyout(); foreach (var (text, icon, act) in items) { if (text == null) { if (m.Items.Count > 0 && m.Items[^1] is not Separator) m.Items.Add(new Separator()); continue; } var a = act; var i = new MenuItem { Header = new TextBlock { Text = I18n.T(text) }, IsEnabled = act != null, FontSize = T.FontSize }; if (icon != null) i.Icon = new TIcon(icon, 16); if (a != null) i.Click += (s, e) => a(); m.Items.Add(i); } return m;
         }
         public static void Show(Control at, params (string text, string icon, Action act)[] items) { var m = Make(items); m.Placement = PlacementMode.BottomEdgeAlignedRight; m.ShowAt(at); }
         /// <summary>오른쪽 클릭 메뉴 (열 때마다 새로 만듦)</summary>

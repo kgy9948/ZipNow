@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 엔진 시험의 리눅스 쪽: dotnet publish -r linux-x64 → 리눅스에서 ./packtests [이름 일부]. ../Tests.cs · More.cs · Fuzz.cs 를 함께 쓰고, 리눅스에만 있는 것은 LinuxTests.cs -->
+  <PropertyGroup><NowApp>PackRat</NowApp><NowCmd>packtests</NowCmd><NowTrim>false</NowTrim><NowNotices>../../linux/THIRD-PARTY.txt</NowNotices><StartupObject>ZipNow.PackTests</StartupObject><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Version>1.0.0</Version></PropertyGroup>
+  <Import Project="../../linux/Kit/NowKit.props" />
+  <PropertyGroup><PublishReadyToRun>false</PublishReadyToRun></PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Remove="$(MSBuildProjectDirectory)/icons/256.png" />
+    <Compile Include="../../linux/*.cs" LinkBase="linux" /><Compile Include="../../src/BootScene.cs;../../src/Zip.cs;../../src/Archive.cs;../../src/Extras.cs;../../src/Program.cs" LinkBase="src" /><Compile Include="../Tests.cs;../More.cs;../Fuzz.cs" LinkBase="tests" />
+    <EmbeddedResource Include="../../src/i18n_en.tsv" LogicalName="i18n_en.tsv" /><PackageReference Include="SharpCompress" Version="1.0.0" />
+  </ItemGroup>
+</Project>

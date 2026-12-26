@@ -36,9 +36,12 @@ namespace ZipNow
             using var fs = File.OpenRead(parts[0]); IReader r; try { r = ReaderFactory.Open(fs, new ReaderOptions { Password = password, ArchiveEncoding = Enc() }); } catch (Exception ex) when (ex is InvalidOperationException or ArchiveException or InvalidFormatException) { throw new NotSupportedException(La.Ok ? "지원하지 않는 형식이거나 손상된 압축 파일입니다" : Need); }
             using (r) while (r.MoveToNextEntry()) { ct.ThrowIfCancellationRequested(); each(Of(r.Entry), o => Pump(r.OpenEntryStream(), o, ct)); }
         }
+        /// <summary>깨진 압축 줄기의 영어 오류를 알아들을 말로</summary>
+        public static string Say(Exception ex) => ex is EndOfStreamException ? "압축 파일이 잘렸습니다 (다운로드가 덜 됐거나 손상됨)" : ex is InvalidDataException && !ex.Message.Any(c => c >= 0xAC00) ? "CRC 오류 (손상)" : Nix.Say(ex);
         internal const string Need = "이 형식을 풀려면 libarchive 가 필요합니다. 배포판의 libarchive (Ubuntu · Debian 은 libarchive13) 꾸러미를 설치하세요.";
         static ArchiveEncoding Enc() => new() { CustomDecoder = (b, at, n, _) => Tar.Text(b.AsSpan(at, n).ToArray()) };
-        static long Pump(Stream s, Stream o, CancellationToken ct) { using (s) { var b = new byte[1 << 18]; long t = 0; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { ct.ThrowIfCancellationRequested(); o.Write(b, 0, n); t += n; } return t; } }
+        /// <param name="crc">목록에 적힌 확인 값 (0 = 모름). SharpCompress 는 7z 의 확인 값을 보지 않아 여기서 견줌</param>
+        static long Pump(Stream s, Stream o, CancellationToken ct, uint crc = 0) { using (s) { var b = new byte[1 << 18]; long t = 0; int n; uint c = 0; while ((n = s.Read(b, 0, b.Length)) > 0) { ct.ThrowIfCancellationRequested(); if (crc != 0) c = Crc32.Update(c, b, 0, n); o.Write(b, 0, n); t += n; } if (crc != 0 && c != crc) throw new InvalidDataException("CRC 오류 (손상)"); return t; } }
 
         static void Arc_(IList<string> parts, string password, Action<ZEntry, Func<Stream, long>> each, CancellationToken ct)
         {
@@ -46,7 +49,7 @@ namespace ZipNow
             try
             {
                 a = parts.Count > 1 ? ArchiveFactory.Open(parts.Select(p => new FileInfo(p)), opt) : ArchiveFactory.Open(parts[0], opt); var list = a.Entries.ToList();
-                if (a.Type == ArchiveType.SevenZip || a.IsSolid) { using var r = a.ExtractAllEntries(); while (r.MoveToNextEntry()) { ct.ThrowIfCancellationRequested(); each(Of(r.Entry), o => Pump(r.OpenEntryStream(), o, ct)); } foreach (var e in list.Where(e => e.IsDirectory)) each(Of(e), _ => 0); }
+                if (a.Type == ArchiveType.SevenZip || a.IsSolid) { using var r = a.ExtractAllEntries(); while (r.MoveToNextEntry()) { ct.ThrowIfCancellationRequested(); { uint want = a.Type == ArchiveType.SevenZip ? (uint)r.Entry.Crc : 0; each(Of(r.Entry), o => Pump(r.OpenEntryStream(), o, ct, want)); } } foreach (var e in list.Where(e => e.IsDirectory)) each(Of(e), _ => 0); }
                 else foreach (var e in list) { ct.ThrowIfCancellationRequested(); each(Of(e), o => Pump(e.OpenEntryStream(), o, ct)); }
             }
             catch (Exception ex) when (ex is SharpCompress.Common.CryptographicException or System.Security.Cryptography.CryptographicException) { throw new IOException(Zip.Wrong); }
@@ -59,10 +62,10 @@ namespace ZipNow
             return new ZEntry { Name = dir && !n.EndsWith('/') ? n + "/" : n, IsDir = dir, USize = e.Size, CSize = e.CompressedSize > 0 ? e.CompressedSize : -1, Time = e.LastModifiedTime ?? default, Encrypted = e.IsEncrypted, Mode = m, Link = string.IsNullOrEmpty(e.LinkTarget) ? null : e.LinkTarget, Eng = 2 };
         }
         /// <summary>7z · rar 의 목록만 (풀지 않고)</summary>
-        public static List<ZEntry> List(IList<string> parts, string password, CancellationToken ct)
+        public static void List(IList<string> parts, string password, List<ZEntry> l, CancellationToken ct)
         {
-            var h = Head(parts[0]); if (!Has(h, new byte[] { 0x37, 0x7A, 0xBC, 0xAF }) && !Has(h, "Rar!"u8.ToArray())) { var l = new List<ZEntry>(); Read(parts, password, (e, _) => l.Add(e), ct); return l; }
-            try { using var a = parts.Count > 1 ? ArchiveFactory.Open(parts.Select(p => new FileInfo(p)), new ReaderOptions { Password = password, ArchiveEncoding = Enc() }) : ArchiveFactory.Open(parts[0], new ReaderOptions { Password = password, ArchiveEncoding = Enc() }); return a.Entries.Select(Of).ToList(); }
+            var h = Head(parts[0]); if (!Has(h, new byte[] { 0x37, 0x7A, 0xBC, 0xAF }) && !Has(h, "Rar!"u8.ToArray())) { Read(parts, password, (e, _) => l.Add(e), ct); return; }
+            try { using var a = parts.Count > 1 ? ArchiveFactory.Open(parts.Select(p => new FileInfo(p)), new ReaderOptions { Password = password, ArchiveEncoding = Enc() }) : ArchiveFactory.Open(parts[0], new ReaderOptions { Password = password, ArchiveEncoding = Enc() }); foreach (var e in a.Entries) l.Add(Of(e)); }
             catch (Exception ex) when (ex is SharpCompress.Common.CryptographicException or System.Security.Cryptography.CryptographicException) { throw new IOException(Zip.Wrong); }
             catch (Exception ex) when (ex is not OutOfMemoryException and not FileNotFoundException and not UnauthorizedAccessException) { Kit.Log("SharpCompress: " + ex.GetType().Name + " " + ex.Message); throw new InvalidDataException(string.IsNullOrEmpty(password) ? "지원하지 않는 형식이거나 손상된 압축 파일입니다" : Zip.Wrong); }
         }
@@ -70,18 +73,30 @@ namespace ZipNow
         // ── tar.* 읽기 ──
         static void Tar_(string path, Func<Stream, Stream> open, Action<ZEntry, Func<Stream, long>> each, CancellationToken ct)
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan); using var s = new Peek(open == null ? fs : open(fs)); var fi = new FileInfo(path);
-            if (!TarHead(s.Head)) { each(new ZEntry { Name = Path.GetFileNameWithoutExtension(path), Time = fi.LastWriteTime, CSize = fi.Length, Eng = 2 }, o => Pump(s, o, ct)); return; }
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan); using var s = new Peek(open == null ? fs : Has(Head(path, 2), new byte[] { 0x1F, 0x8B }) ? new GzIn(path) : new Safe(() => open(fs))); var fi = new FileInfo(path);
+            if (!TarHead(s.Head)) { if (TarName(path)) throw new InvalidDataException("압축 파일이 손상되었습니다 (안의 tar 를 읽을 수 없음)"); each(new ZEntry { Name = Path.GetFileNameWithoutExtension(path), Time = fi.LastWriteTime, CSize = fi.Length, Eng = 2 }, o => Pump(s, o, ct)); return; }
             using var t = new TarReader(s, true); TarEntry e;
             try
             {
                 while ((e = t.GetNextEntry()) != null)
                 {
                     ct.ThrowIfCancellationRequested(); if (e.EntryType is TarEntryType.GlobalExtendedAttributes or TarEntryType.ExtendedAttributes) continue; uint k = e.EntryType switch { TarEntryType.Directory or TarEntryType.DirectoryList => St.Dir, TarEntryType.SymbolicLink => St.Lnk, TarEntryType.CharacterDevice => 0x2000, TarEntryType.BlockDevice => 0x6000, TarEntryType.Fifo => 0x1000, _ => St.Reg };
-                    string n = Tar.Clean(Encoding.UTF8.GetBytes(e.Name)); each(new ZEntry { Name = k == St.Dir && !n.EndsWith('/') ? n + "/" : n, IsDir = k == St.Dir, Mode = (uint)e.Mode & 0xFFF | k, USize = k == St.Reg && e.EntryType != TarEntryType.HardLink ? e.Length : 0, CSize = -1, Time = e.ModificationTime.LocalDateTime, Hard = e.EntryType == TarEntryType.HardLink, Link = e.EntryType == TarEntryType.HardLink ? Tar.Clean(Encoding.UTF8.GetBytes(e.LinkName)) : k == St.Lnk ? e.LinkName : null, Eng = 2 }, o => e.DataStream == null ? 0 : Pump(e.DataStream, o, ct));
+                    string n = Tar.Clean(Encoding.UTF8.GetBytes(e.Name)); each(new ZEntry { Name = k == St.Dir && !n.EndsWith('/') ? n + "/" : n, IsDir = k == St.Dir, Mode = (uint)e.Mode & 0xFFF | k, USize = k == St.Reg && e.EntryType != TarEntryType.HardLink ? e.Length : 0, CSize = -1, Time = e.ModificationTime.LocalDateTime, Hard = e.EntryType == TarEntryType.HardLink, Link = e.EntryType == TarEntryType.HardLink ? Tar.Clean(Encoding.UTF8.GetBytes(e.LinkName)) : k == St.Lnk ? e.LinkName : null, Uid = e.Uid, Gid = e.Gid, Eng = 2 }, o => e.DataStream == null ? 0 : Pump(e.DataStream, o, ct));
                 }
             }
             catch (EndOfStreamException) { throw new InvalidDataException("압축 파일이 잘렸습니다 (다운로드가 덜 됐거나 손상됨)"); }
+            var rest = new byte[1 << 16]; while (s.Read(rest, 0, rest.Length) > 0) ct.ThrowIfCancellationRequested();   // 끝의 확인 값(gzip 의 CRC 등)까지 보게 마저 읽음
+        }
+        /// <summary>이름으로는 tar 인데 안이 tar 가 아니면 깨진 것: 푼 덩어리를 멀쩡한 파일처럼 내놓지 않음</summary>
+        static bool TarName(string p) => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(p), @"\.(tar\.[a-z0-9]+|tgz|tbz2?|txz|tzst|tlz)(\.[0-9a-f]{8}\.part)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        /// <summary>깨진 내용에서 나는 온갖 예외(배열 범위 등)를 '손상' 하나로</summary>
+        internal sealed class Safe : Stream
+        {
+            readonly Stream _s; public Safe(Func<Stream> open) { _s = Do(open); }
+            static T Do<T>(Func<T> f) { try { return f(); } catch (Exception ex) when (ex is not (IOException or InvalidDataException or OperationCanceledException or UnauthorizedAccessException or OutOfMemoryException or NotSupportedException or System.Security.Cryptography.CryptographicException)) { Kit.Log("손상: " + ex.GetType().Name + " " + ex.Message); throw new InvalidDataException(ex.Message.Contains("unexpected", StringComparison.OrdinalIgnoreCase) ? "압축 파일이 잘렸습니다 (다운로드가 덜 됐거나 손상됨)" : "CRC 오류 (손상)"); } }
+            public override int Read(byte[] b, int o, int c) => Do(() => _s.Read(b, o, c)); protected override void Dispose(bool d) { if (d) try { _s.Dispose(); } catch (Exception ex) when (ex is not OutOfMemoryException) { } }
+            public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false; public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { } public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException(); public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
         }
         /// <summary>앞 512바이트를 미리 보고 다시 처음부터 읽게</summary>
         sealed class Peek : Stream
@@ -93,9 +108,11 @@ namespace ZipNow
         }
 
         // ── tar.* 만들기 ──
+        /// <summary>확인 값(checksum)을 넣어, 나중에 깨진 것을 알아챌 수 있게 (배포판의 옛 libarchive 는 넣지 않음)</summary>
+        static Stream Zstd(Stream o, int level) { var z = new Sc.ZStandard.CompressionStream(o, level <= 1 ? 1 : level >= 9 ? 19 : level * 2, 0, true); z.SetParameter(Sc.ZStandard.Unsafe.ZSTD_cParameter.ZSTD_c_checksumFlag, 1); if (Zip.Threads > 1) z.SetParameter(Sc.ZStandard.Unsafe.ZSTD_cParameter.ZSTD_c_nbWorkers, Zip.Threads); return z; }
         public static void Write(string file, List<Zip.Src> items, string ext, int level, OpResult res, Action<long, string> step, CancellationToken ct)
         {
-            using var fs = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20); Stream z = ext switch { ".tar.gz" => new ParGzip(fs, level, Zip.Threads, ct), ".tar.bz2" => new ParBz2(fs, Zip.Threads, ct), ".tar.zst" => new Sc.ZStandard.CompressionStream(fs, level <= 1 ? 1 : level >= 9 ? 19 : level * 2, 0, true), _ => fs };
+            using var fs = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20); Stream z = ext switch { ".tar.gz" => new ParGzip(fs, level, Zip.Threads, ct), ".tar.bz2" => new ParBz2(fs, Zip.Threads, ct), ".tar.zst" => Zstd(fs, level), _ => fs };
             using (var t = new TarWriter(z, TarEntryFormat.Pax, true))
             {
                 var seen = new Dictionary<(long, ulong), string>();

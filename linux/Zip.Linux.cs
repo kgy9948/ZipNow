@@ -20,7 +20,7 @@ namespace ZipNow
         sealed partial class Done { public bool Enc; public int Real; }
 
         // ── 넣을 것 모으기 (ZIP · tar · 7z 공용) ──
-        internal sealed class Src { public string Full, Rel; public St St; public string Link; }
+        internal sealed class Src { public string Full, Rel; public St St; public string Link; public bool Renamed; }
         /// <summary>파일 · 폴더 · 심볼릭 링크. 직접 고른 것이 링크면 가리키는 곳을, 안쪽의 링크는 링크 그대로. 소켓 · 장치는 건너뜀</summary>
         internal static List<Src> Walk(IEnumerable<string> inputs, List<string> errors, CancellationToken ct, Excl excl)
         {
@@ -31,16 +31,29 @@ namespace ZipNow
                 var stack = new Stack<(string, St)>(); void Add(string full, St s)
                 {
                     string rel = full.Substring(baseDir.Length).TrimStart(System.IO.Path.DirectorySeparatorChar); if (System.IO.Path.DirectorySeparatorChar != '/') rel = rel.Replace(System.IO.Path.DirectorySeparatorChar, '/');
-                    if (s.IsDir) { list.Add(new Src { Full = full, Rel = rel + "/", St = s }); stack.Push((full, s)); } else if (s.IsReg) list.Add(new Src { Full = full, Rel = rel, St = s }); else if (s.IsLink) list.Add(new Src { Full = full, Rel = rel, St = s, Link = new FileInfo(full).LinkTarget ?? "" }); else errors.Add(full + ": 소켓 · 장치 파일이라 건너뜀");
+                    if (s.IsDir) list.Add(new Src { Full = full, Rel = rel + "/", St = s }); else if (s.IsReg) list.Add(new Src { Full = full, Rel = rel, St = s }); else if (s.IsLink) list.Add(new Src { Full = full, Rel = rel, St = s, Link = new FileInfo(full).LinkTarget ?? "" }); else errors.Add(full + ": 소켓 · 장치 파일이라 건너뜀");
                 }
-                Add(p, st);
+                // 폴더 바로 뒤에 그 안의 것이 오게 (GNU tar 는 폴더를 벗어나면 그 폴더의 시간을 되돌려 놓으므로, 나중에 또 들어가면 시간이 바뀜)
+                stack.Push((p, st));
                 while (stack.Count > 0)
                 {
-                    ct.ThrowIfCancellationRequested(); var (d, _) = stack.Pop(); string[] kids; try { kids = Directory.GetFileSystemEntries(d); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors.Add(d + ": " + Nix.Say(ex)); continue; }
-                    foreach (var k in kids) { if (excl != null && excl.Skip(k.Substring(baseDir.Length).Replace(System.IO.Path.DirectorySeparatorChar, '/').TrimStart('/'))) continue; if (Nix.Stat(k) is { } s) Add(k, s); else errors.Add(k + ": 찾을 수 없음"); }
+                    ct.ThrowIfCancellationRequested(); var (d, now) = stack.Pop(); Add(d, now); if (!now.IsDir) continue; string[] kids; try { kids = Directory.GetFileSystemEntries(d); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { errors.Add(d + ": " + Nix.Say(ex)); continue; }
+                    Array.Sort(kids, (a, b) => string.CompareOrdinal(b, a)); foreach (var k in kids) { if (excl != null && excl.Skip(k.Substring(baseDir.Length).Replace(System.IO.Path.DirectorySeparatorChar, '/').TrimStart('/'))) continue; if (Nix.Stat(k) is { } s) stack.Push((k, s)); else errors.Add(k + ": 찾을 수 없음"); }
                 }
             }
             return list;
+        }
+        /// <summary>서로 다른 폴더에서 고른 같은 이름은 (2) 를 붙여 모두 넣고, 만들 파일 자신은 뺌 (tar · 7z. ZIP 은 Gather)</summary>
+        internal static List<Src> WalkAll(IEnumerable<string> inputs, string output, OpResult res, CancellationToken ct, Excl excl)
+        {
+            var all = new List<Src>(); var roots = new HashSet<string>(Names);
+            foreach (var p in inputs.Select(x => { var f = NoSlash(System.IO.Path.GetFullPath(x)); return f.Length == 0 ? "/" : f; }).Distinct(Names))
+            {
+                var l = Walk(new[] { p }, res.Errors, ct, excl); if (l.Count == 0) continue; string root = l[0].Rel.TrimEnd('/'), now = root;
+                if (!roots.Add(root)) { string ext = l[0].St.IsDir ? "" : System.IO.Path.GetExtension(root), stem = root.Substring(0, root.Length - ext.Length); for (int i = 2; !roots.Add(now = stem + " (" + i + ")" + ext); i++) { } foreach (var it in l) { it.Rel = now + it.Rel.Substring(root.Length); it.Renamed = true; } res.Notes.Add(NowKit.I18n.F("{0}: 같은 이름이 또 있어 '{1}' (으)로 넣었습니다", p, now)); }
+                foreach (var it in l) if (it.Full == output) { res.Left++; res.Notes.Add(NowKit.I18n.F("{0}: 만들고 있는 압축 파일 자신이라 뺐습니다", it.Full)); } else all.Add(it);
+            }
+            return all;
         }
         internal static List<Item> Collect(string input, OpResult res, CancellationToken ct, Excl excl) => Walk(new[] { input }, res.Errors, ct, excl).Select(s => new Item
         {
@@ -101,7 +114,7 @@ namespace ZipNow
         /// <summary>풀기 (항목을 여러 스트림으로 나눠 동시에). only = 고른 항목만. test = 쓰지 않고 검사만</summary>
         public static OpResult Extract(string path, string dest, List<ZEntry> list, Func<ZEntry, bool> only, Conflict conflict, Prog prog, CancellationToken ct, bool test = false, int threads = 0, string password = null)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew(); var res = new OpResult { Output = dest }; list ??= List(path); var sel = list.Where(e => only == null || only(e)).ToList(); var sink = new Sink(dest, conflict, res, test);
+            var sw = System.Diagnostics.Stopwatch.StartNew(); var res = new OpResult { Output = dest }; list ??= List(path); var sel = list.Where(e => only == null || only(e)).ToList(); var sink = new Sink(dest, conflict, res, test); foreach (var e in sel) e.Out = null; sink.Room(sel.Where(e => !e.IsDir));
             long total = Math.Max(1, sel.Where(e => !e.IsDir).Sum(e => e.USize)), done = 0; foreach (var d in sel.Where(e => e.IsDir)) sink.Dir(d);
             var files = sel.Where(e => !e.IsDir).OrderByDescending(e => e.USize).ToList(); var q = new ConcurrentQueue<ZEntry>(files); threads = threads > 0 ? threads : Threads; Exception fatal = null; bool quiet = Labs.On("quiet");
             var workers = Enumerable.Range(0, Math.Max(1, Math.Min(threads, files.Count))).Select(_ => Task.Factory.StartNew(() =>
@@ -116,7 +129,7 @@ namespace ZipNow
                         {
                             fs.Position = e.Offset; if (r.ReadUInt32() != 0x04034b50) throw new InvalidDataException("로컬 헤더가 손상되었습니다"); fs.Position = e.Offset + 26; int nl = r.ReadUInt16(), xl = r.ReadUInt16(); fs.Position = e.Offset + 30 + nl + xl;
                             Stream raw = new Bounded(fs, e.CSize); AesIn aes = null; if (e.Encrypted) { if (string.IsNullOrEmpty(password)) throw new CryptographicException(Wrong); raw = e.Method == 99 ? aes = new AesIn(raw, password, e.Aes, e.CSize) : new OldCrypt(raw, password, (e.Flags & 8) != 0 ? (byte)(e.DosTime >> 8) : (byte)(e.Crc >> 24)); }
-                            var src = Decoder(raw, e); uint crc = 0; long w = 0; int n;
+                            var src = e.Real is 0 or 8 ? Decoder(raw, e) : new Managed.Safe(() => Decoder(raw, e)); uint crc = 0; long w = 0; int n;
                             while ((n = src.Read(buf, 0, buf.Length)) > 0) { ct.ThrowIfCancellationRequested(); crc = Crc32.Update(crc, buf, 0, n); o.Write(buf, 0, n); w += n; if (w > e.USize) break; prog?.Invoke(Interlocked.Add(ref done, n), total, e.Name); }
                             if (src != raw) src.Dispose(); if (w != e.USize) throw new InvalidDataException("크기가 맞지 않음 (손상)"); if (!(e.Ae2 && e.Aes > 0) && crc != e.Crc) throw new InvalidDataException(e.Encrypted && aes == null ? Wrong : "CRC 오류 (손상)"); if (aes != null && !aes.Verify()) throw new InvalidDataException("CRC 오류 (손상)"); return w;
                         }
@@ -124,13 +137,19 @@ namespace ZipNow
                         else if (!sink.File_(e, Copy)) Interlocked.Add(ref done, e.USize);
                     }
                     catch (OperationCanceledException) { throw; }
-                    catch (Exception ex) { sink.Error(e.Name, Nix.Say(ex)); if (Nix.Fatal(ex)) { fatal = ex; return; } }
+                    catch (Exception ex) { sink.Error(e.Name, ex is CryptographicException ? Wrong : Nix.Say(ex)); if (Nix.Fatal(ex)) { fatal = ex; return; } }
                 }
             }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
             try { Task.WaitAll(workers); } catch (AggregateException ae) { throw ae.InnerExceptions.FirstOrDefault(x => x is OperationCanceledException) ?? ae.InnerException; }
             if (fatal != null) throw new IOException(Nix.Say(fatal)); sink.Finish(); res.Time = sw.Elapsed; return res;
         }
         internal const string Wrong = "암호가 필요하거나 틀렸습니다";
+        /// <summary>암호가 맞는지 먼저 봄 (가장 작은 암호 항목 하나로). 틀린 암호로 풀기를 시작하지 않게</summary>
+        public static bool TryPassword(string path, List<ZEntry> list, string password)
+        {
+            var e = list.Where(x => x.Encrypted && !x.IsDir).OrderBy(x => x.USize).FirstOrDefault(); if (e == null) return true; if (string.IsNullOrEmpty(password)) return false;
+            try { var r = Extract(path, null, new List<ZEntry> { e }, null, Conflict.Skip, null, default, true, 1, password); return r.Errors.Count == 0 || !r.Errors.Any(x => x.EndsWith(NowKit.I18n.T(Wrong))); } catch (IOException) { return true; }
+        }
         static Stream Decoder(Stream s, ZEntry e)
         {
             switch (e.Real)

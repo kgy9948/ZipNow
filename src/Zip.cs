@@ -264,6 +264,9 @@ namespace ZipNow
         public static OpResult Update(string path, IList<string> inputs, string folder, IList<string> remove, Level level, Prog prog, CancellationToken ct, int threads = 0, Excl excl = null, string rename = null)
         {
             // 같은 ZIP 을 여러 PackRat 이 한꺼번에 고치면 차례로 (나중에 끝난 것이 먼저 넣은 것을 지우지 않게)
+#if LINUX
+            path = Disk.Real(System.IO.Path.GetFullPath(path)); using (Disk.Lock(path, ct)) return Update_(path, inputs, folder, remove, level, prog, ct, threads, excl, rename);
+#else
             string full = System.IO.Path.GetFullPath(path), key = Names == StringComparer.Ordinal ? full : full.ToUpperInvariant(); var kb = Encoding.UTF8.GetBytes(key);
             using (var mx = new Mutex(false, "NAMU.LABS.PackRat.zip." + Crc32.Update(0, kb, 0, kb.Length).ToString("x8") + "." + kb.Length))
             {
@@ -275,6 +278,7 @@ namespace ZipNow
                 }
                 finally { if (mine) mx.ReleaseMutex(); }
             }
+#endif
         }
         static OpResult Update_(string path, IList<string> inputs, string folder, IList<string> remove, Level level, Prog prog, CancellationToken ct, int threads = 0, Excl excl = null, string rename = null)
         {

@@ -20,12 +20,14 @@ namespace NowKit.UI
                 _ok = o.Contains("true"); return _ok.Value;
             }
         }
+        /// <summary>로그인하자마자 켜졌을 때: 알림 영역은 조금 뒤에 생기기도 하므로 잠깐 기다려 봄 (최대 8초)</summary>
+        public static async System.Threading.Tasks.Task<bool> Wait() { for (int i = 0; i < 5; i++) { if (await System.Threading.Tasks.Task.Run(() => Available)) return true; if (Shot.On) return false; _ok = null; await System.Threading.Tasks.Task.Delay(2000); } return Available; }
         /// <summary>아이콘 보이기. 누르면 click (기본 = 창 열기). items: (글자, 동작), 글자가 null 이면 구분선</summary>
         public static bool Show(string tip, Action click, params (string text, Action act)[] items)
         {
             if (!Available) return false; Hide(); _t = new TrayIcon { Icon = NowApp.Icon, ToolTipText = I18n.T(tip), IsVisible = true }; _t.Clicked += (s, e) => (click ?? NowApp.ShowMain)(); Menu(items); TrayIcon.SetIcons(Application.Current, new TrayIcons { _t }); return true;
         }
-        public static void Menu(params (string text, Action act)[] items) { if (_t == null) return; var m = new NativeMenu(); foreach (var (text, act) in items) { if (text == null) { m.Items.Add(new NativeMenuItemSeparator()); continue; } var a = act; var i = new NativeMenuItem(I18n.T(text)) { IsEnabled = act != null }; i.Click += (s, e) => a?.Invoke(); m.Items.Add(i); } _t.Menu = m; }
+        public static void Menu(params (string text, Action act)[] items) { if (_t == null) return; var m = new NativeMenu(); foreach (var (text, act) in items) { if (text == null) { m.Items.Add(new NativeMenuItemSeparator()); continue; } var a = act; var i = new NativeMenuItem(I18n.T(text).Replace("_", "__")) { IsEnabled = act != null }; i.Click += (s, e) => a?.Invoke(); m.Items.Add(i); } _t.Menu = m; }
         public static void Tip(string tip) { if (_t != null) _t.ToolTipText = I18n.T(tip); }
         public static void Hide() { if (_t == null) return; _t.IsVisible = false; _t.Dispose(); _t = null; }
     }

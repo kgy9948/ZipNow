@@ -18,7 +18,14 @@ namespace ZipNow
         [DllImport(L)] static extern int archive_version_number(); [DllImport(L)] static extern IntPtr archive_version_details();
         [DllImport(L)] static extern IntPtr archive_read_new(); [DllImport(L)] static extern int archive_read_support_filter_all(IntPtr a); [DllImport(L)] static extern int archive_read_support_format_all(IntPtr a); [DllImport(L)] static extern int archive_read_support_format_raw(IntPtr a);
         [DllImport(L)] static extern int archive_read_add_passphrase(IntPtr a, [MarshalAs(UnmanagedType.LPUTF8Str)] string p); [DllImport(L)] static extern int archive_read_open_filenames(IntPtr a, IntPtr* names, nint block); [DllImport(L)] static extern int archive_read_next_header(IntPtr a, out IntPtr e);
-        [DllImport(L)] static extern nint archive_read_data(IntPtr a, byte* b, nint n); [DllImport(L)] static extern int archive_read_free(IntPtr a); [DllImport(L)] static extern IntPtr archive_error_string(IntPtr a); [DllImport(L)] static extern int archive_read_has_encrypted_entries(IntPtr a);
+        [DllImport(L)] static extern nint archive_read_data(IntPtr a, byte* b, nint n); [DllImport(L)] static extern int archive_read_free(IntPtr a); [DllImport(L)] static extern int archive_filter_count(IntPtr a);
+        [DllImport(L)] static extern int archive_read_open(IntPtr a, IntPtr data, IntPtr open, delegate* unmanaged[Cdecl]<IntPtr, IntPtr, byte**, nint> read, IntPtr close); [DllImport(L)] static extern void archive_set_error(IntPtr a, int no, byte* fmt);
+        /// <summary>앱이 푼 줄기(GzIn)를 libarchive 에 넘겨 tar 로 읽힘: 이름 글자 · 링크는 libarchive 가, gzip 의 확인 값은 우리가</summary>
+        sealed class Feed { public Stream S; public Exception Bad; public byte* Buf; public byte[] B = new byte[1 << 18]; }
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })] static nint More(IntPtr a, IntPtr data, byte** to)
+        {
+            var f = (Feed)GCHandle.FromIntPtr(data).Target; try { int n = f.S.Read(f.B, 0, f.B.Length); Marshal.Copy(f.B, 0, (IntPtr)f.Buf, n); *to = f.Buf; return n; } catch (Exception ex) { f.Bad = ex; return -1; }
+        } [DllImport(L)] static extern long archive_entry_uid(IntPtr e); [DllImport(L)] static extern long archive_entry_gid(IntPtr e); [DllImport(L)] static extern IntPtr archive_error_string(IntPtr a); [DllImport(L)] static extern int archive_read_has_encrypted_entries(IntPtr a);
         [DllImport(L)] static extern IntPtr archive_entry_pathname(IntPtr e); [DllImport(L)] static extern long archive_entry_size(IntPtr e); [DllImport(L)] static extern int archive_entry_size_is_set(IntPtr e); [DllImport(L)] static extern long archive_entry_mtime(IntPtr e); [DllImport(L)] static extern int archive_entry_mtime_is_set(IntPtr e); [DllImport(L)] static extern uint archive_entry_mode(IntPtr e);
         [DllImport(L)] static extern IntPtr archive_entry_symlink(IntPtr e); [DllImport(L)] static extern IntPtr archive_entry_hardlink(IntPtr e); [DllImport(L)] static extern int archive_entry_is_encrypted(IntPtr e);
         [DllImport(L)] static extern IntPtr archive_write_new(); [DllImport(L)] static extern int archive_write_set_format_7zip(IntPtr a); [DllImport(L)] static extern int archive_write_set_format_pax_restricted(IntPtr a); [DllImport(L)] static extern int archive_write_add_filter_by_name(IntPtr a, [MarshalAs(UnmanagedType.LPUTF8Str)] string n);
@@ -41,22 +48,25 @@ namespace ZipNow
         static void Check(IntPtr a, int r) { if (r < Warn) throw new LaException(Err(a)); }
 
         /// <summary>압축 파일을 처음부터 끝까지 훑음. each(항목, 내용을 스트림에 쓰는 함수 → 쓴 바이트). 형식 이름이 없는 한 파일 압축(.xz 등)은 raw</summary>
-        public static void Read(IList<string> parts, string password, bool raw, Action<ZEntry, Func<Stream, long>> each, CancellationToken ct)
+        public static void Read(IList<string> parts, string password, bool raw, Action<ZEntry, Func<Stream, long>> each, CancellationToken ct, Stream from = null)
         {
-            using var loc = new Loc(); var a = archive_read_new(); var names = new IntPtr[parts.Count + 1];
+            using var loc = new Loc(); var a = archive_read_new(); var names = new IntPtr[parts.Count + 1]; var feed = from == null ? null : new Feed { S = from }; GCHandle pin = default;
             try
             {
                 archive_read_support_filter_all(a); if (raw) archive_read_support_format_raw(a); else archive_read_support_format_all(a); if (!string.IsNullOrEmpty(password)) archive_read_add_passphrase(a, password);
-                for (int i = 0; i < parts.Count; i++) names[i] = Marshal.StringToCoTaskMemUTF8(parts[i]); fixed (IntPtr* p = names) Check(a, archive_read_open_filenames(a, p, 1 << 17)); var buf = new byte[1 << 20];
+                for (int i = 0; i < parts.Count; i++) names[i] = Marshal.StringToCoTaskMemUTF8(parts[i]); if (feed != null) { feed.Buf = (byte*)NativeMemory.Alloc((nuint)feed.B.Length); pin = GCHandle.Alloc(feed); Check(a, archive_read_open(a, GCHandle.ToIntPtr(pin), IntPtr.Zero, &More, IntPtr.Zero)); } else fixed (IntPtr* p = names) Check(a, archive_read_open_filenames(a, p, 1 << 17)); var buf = new byte[1 << 20];
                 while (true)
                 {
-                    ct.ThrowIfCancellationRequested(); int r = archive_read_next_header(a, out var e); if (r == Eof) break; Check(a, r); uint m = archive_entry_mode(e); var link = Raw(archive_entry_symlink(e)); var hard = Raw(archive_entry_hardlink(e));
-                    var z = new ZEntry { Name = Tar.Clean(raw ? null : Raw(archive_entry_pathname(e))), Mode = m, IsDir = (m & St.Fmt) == St.Dir, USize = archive_entry_size_is_set(e) != 0 ? archive_entry_size(e) : 0, CSize = -1, Encrypted = archive_entry_is_encrypted(e) != 0, Hard = hard != null, Link = hard != null ? Tar.Clean(hard) : link != null && (m & St.Fmt) == St.Lnk ? Tar.Text(link) : null, Eng = 1 };
+                    ct.ThrowIfCancellationRequested(); int r = archive_read_next_header(a, out var e); if (r == Eof) break; Check(a, r); if (raw && archive_filter_count(a) <= 1) throw new LaException("지원하지 않는 형식이거나 손상된 압축 파일입니다"); uint m = archive_entry_mode(e); var link = Raw(archive_entry_symlink(e)); var hard = Raw(archive_entry_hardlink(e));
+                    var z = new ZEntry { Name = Tar.Clean(raw ? null : Raw(archive_entry_pathname(e))), Mode = m, IsDir = (m & St.Fmt) == St.Dir, USize = archive_entry_size_is_set(e) != 0 ? archive_entry_size(e) : 0, CSize = -1, Encrypted = archive_entry_is_encrypted(e) != 0, Hard = hard != null, Link = hard != null ? Tar.Clean(hard) : link != null && (m & St.Fmt) == St.Lnk ? Tar.Text(link) : null, Uid = raw ? -1 : archive_entry_uid(e), Gid = raw ? -1 : archive_entry_gid(e), NoSize = !raw && archive_entry_size_is_set(e) == 0, Eng = 1 };
                     if (archive_entry_mtime_is_set(e) != 0) try { z.Time = DateTime.UnixEpoch.AddSeconds(archive_entry_mtime(e)).ToLocalTime(); } catch (ArgumentOutOfRangeException) { }
-                    each(z, o => { long n = 0; while (true) { ct.ThrowIfCancellationRequested(); nint k; fixed (byte* b = buf) k = archive_read_data(a, b, buf.Length); if (k == 0) return n; if (k < 0) { if (k > Failed && k != Warn) continue; throw new LaException(Err(a)); } o.Write(buf, 0, (int)k); n += k; } });
+                    each(z, o => { long n = 0; while (true) { ct.ThrowIfCancellationRequested(); nint k; fixed (byte* b = buf) k = archive_read_data(a, b, buf.Length); if (k == 0) return n; if (k < 0) { if (k > Failed && k != Warn) continue; throw feed?.Bad != null ? new LaException(Managed.Say(feed.Bad)) : new LaException(Err(a)); } o.Write(buf, 0, (int)k); n += k; } });
                 }
+                if (feed != null) while (feed.S.Read(feed.B, 0, feed.B.Length) > 0) ct.ThrowIfCancellationRequested();   // tar 의 끝 뒤까지 읽어야 확인 값이 맞는지 앎
             }
-            finally { archive_read_free(a); foreach (var p in names) Marshal.FreeCoTaskMem(p); }
+            catch (Exception ex) when (feed?.Bad != null && ex is not OperationCanceledException) { throw new LaException(Managed.Say(feed.Bad)); }
+            catch (Exception ex) when (feed != null && ex is InvalidDataException or EndOfStreamException) { throw new LaException(Managed.Say(ex)); }
+            finally { archive_read_free(a); if (pin.IsAllocated) pin.Free(); if (feed != null) NativeMemory.Free(feed.Buf); foreach (var p in names) Marshal.FreeCoTaskMem(p); }
         }
 
         /// <summary>7z · tar.* 만들기</summary>

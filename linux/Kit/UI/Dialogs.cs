@@ -75,10 +75,11 @@ namespace NowKit.UI
         public static async Task<bool> Progress(Visual owner, string title, Func<Action<double, string>, CancellationToken, Task> work, bool cancellable = true)
         {
             using var cts = new CancellationTokenSource(); var lbl = L.Text("준비 중…"); var bar = new TProgress { Value = -1 }; var b = Make(title, null, Array.Empty<string>(), 0, false, 480, x => { x.Body.Children.Add(lbl); x.Body.Children.Add(bar); x.EscCloses = false; });
-            if (cancellable) { TButton c = null; c = b.AddButton("취소", -2); c.Click += (s, e) => { }; b.CanClose = _ => true; b.Default = null; b.FirstFocus = c; } var show = Run(owner, b); bool ended = false; if (cancellable) _ = show.ContinueWith(t => { if (!ended) cts.Cancel(); }, TaskScheduler.Default);
-            Exception err = null; bool ok = false; int busy = 0; double lp = 0; string lm = null;
-            void Prog(double p, string m) { lp = p; if (m != null) lm = m; if (Interlocked.Exchange(ref busy, 1) == 1) return; Dispatcher.UIThread.Post(() => { Interlocked.Exchange(ref busy, 0); bar.Value = lp; if (lm != null) lbl.Text = I18n.T(lm); }); }
-            try { await work(Prog, cts.Token); ok = !cts.IsCancellationRequested; } catch (OperationCanceledException) { } catch (Exception ex) { err = ex; } ended = true; b.Close(0); if (err != null) { Kit.Log("작업 실패: " + err); await Error(owner, Kit.Why(err)); } return ok;
+            // 취소를 눌러도 하던 일이 정말 멈출 때까지 창을 둠: 먼저 닫으면 뒤에서 설치가 계속되는데 끝난 것처럼 보임
+            bool ended = false; if (cancellable) { TButton c = null; c = b.AddButton("취소", 0); b.CanClose = _ => { if (!ended && !cts.IsCancellationRequested) { cts.Cancel(); c.IsEnabled = false; lbl.Text = I18n.T("취소하는 중… 지금 하던 것만 마치고 멈춥니다."); } return false; }; b.Default = null; b.FirstFocus = c; } _ = Run(owner, b).ContinueWith(_ => { if (!ended && cancellable) cts.Cancel(); }, TaskScheduler.Default); var host = Host(owner); if (host != null) host.Working++;
+            bool cts_() => ended || cts.IsCancellationRequested; Exception err = null; bool ok = false; int busy = 0; double lp = 0; string lm = null;
+            void Prog(double p, string m) { lp = p; if (m != null) lm = m; if (Interlocked.Exchange(ref busy, 1) == 1) return; Dispatcher.UIThread.Post(() => { Interlocked.Exchange(ref busy, 0); bar.Value = lp; if (lm != null && !cts_()) lbl.Text = I18n.T(lm); }); }
+            try { await work(Prog, cts.Token); ok = !cts.IsCancellationRequested; } catch (OperationCanceledException) { } catch (Exception ex) { if (cts.IsCancellationRequested) Kit.Log("취소한 뒤: " + ex.Message); else err = ex; } ended = true; if (host != null) host.Working--; b.Close(0); if (err != null) { Kit.Log("작업 실패: " + err); await Error(owner, Kit.Why(err)); } return ok;
         }
     }
 

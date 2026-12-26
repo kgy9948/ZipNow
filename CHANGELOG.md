@@ -1,5 +1,17 @@
 # Changelog
 
+## 리눅스 1.11.3 (첫 시험판 · first test version)
+- **PackRat 을 리눅스에서도 씁니다.** Windows 판과 같은 엔진 · 화면 · 명령줄이고, NowDock L 에서 설치할 수 있습니다. AppImage · deb · rpm · pacman · tar.gz, x64 와 arm64
+- 권한 · 링크 · 시간이 그대로 들어가고 나옵니다. 휴지통은 파일 관리자와 같은 휴지통을 씁니다
+- 오른쪽 클릭 메뉴(Nautilus · Nemo · Caja · Dolphin · Thunar · PCManFM)와 기본 앱은 켰을 때만 등록하고, 끄면 되돌립니다
+- 여러 배포판에서 화면 없이 시험했고 실제 노트북에서의 확인은 이제부터입니다
+
+---
+- **PackRat for Linux.** The same engine, window and command line as on Windows, also in NowDock L. AppImage, deb, rpm, pacman and tar.gz for x64 and arm64
+- Permissions, links and times are kept, and the trash is the one your file manager uses
+- Right-click menus (Nautilus, Nemo, Caja, Dolphin, Thunar, PCManFM) and the default app are set only when you switch them on, and can be undone
+- Tested on several distributions without a real screen; tests on real laptops start now
+
 ## Android 1.10.1 (2026-12-26) — 파일을 잃을 수 있던 문제 고침 · Fixes for ways to lose files
 - 고른 폴더에 풀며 덮어쓸 때, 다 풀고 확인한 뒤에만 있던 파일을 바꿉니다. 도중에 멈추거나 압축 파일이 깨졌어도 있던 파일이 남습니다
 - 압축 파일을 고치면 새 파일을 늘 처음부터 끝까지 다시 읽어 확인한 뒤에 바꿉니다

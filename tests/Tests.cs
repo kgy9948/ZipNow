@@ -35,7 +35,12 @@ namespace ZipNow
             return r;
         }
         static string Diff(string a, string b) { var x = Tree(a); var y = Tree(b); var d = x.Keys.Union(y.Keys).Where(k => !x.TryGetValue(k, out var v) || !y.TryGetValue(k, out var w) || v != w).ToList(); return d.Count == 0 ? null : d.Count + " differ: " + string.Join(", ", d.Take(6)); }
-        static string _seven; static string Seven { get { if (_seven == null) _seven = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(new[] { @"C:\Program Files\7-Zip" }).Where(d => d.Length > 0).Select(d => { try { return Path.Combine(d, "7z.exe"); } catch (ArgumentException) { return ""; } }).FirstOrDefault(File.Exists) ?? ""; return _seven; } }
+        static string _seven; 
+#if LINUX
+        const string Py = "python3"; static string Seven => _seven ??= Kit.Which("7zz") ?? Kit.Which("7z") ?? "";
+#else
+        const string Py = "python"; static string Seven { get { if (_seven == null) _seven = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(new[] { @"C:\Program Files\7-Zip" }).Where(d => d.Length > 0).Select(d => { try { return Path.Combine(d, "7z.exe"); } catch (ArgumentException) { return ""; } }).FirstOrDefault(File.Exists) ?? ""; return _seven; } }
+#endif
         static int Run(string exe, string args, out string o) { var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, WorkingDirectory = W }); var e = p.StandardError.ReadToEndAsync(); o = p.StandardOutput.ReadToEnd(); p.WaitForExit(); o += e.Result; return p.ExitCode; }
         /// <summary>둘째 프로그램으로 확인: 7-Zip 의 검사, 푼 결과가 원본과 같은지</summary>
         static void Second(string what, string arc, string orig, string pw = null)
@@ -69,8 +74,12 @@ namespace ZipNow
             if (Environment.GetEnvironmentVariable("PACK_BIG") == null) return;   // 4.6 GB 를 옮겨 쓰므로 따로
             Zip.Update(far, new[] { add }, null, null, Level.Normal, null, No); Is("adding to a ZIP over 4 GB keeps everything", string.Join(",", Zip.List(far).Select(e => e.Name)) == "a.txt,b.txt,new.txt");
         }
+#if LINUX
+        static void Sparse(FileStream f) { }   // 리눅스는 빈 곳을 저절로 비워 둠
+#else
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle h, uint c, IntPtr a, int al, IntPtr b, int bl, out int r, IntPtr o);
         static void Sparse(FileStream f) => DeviceIoControl(f.SafeFileHandle, 0x900C4, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+#endif
 
         // ── 맞지 않는 목록 · 잘린 ZIP: 비었다고도 이상 없다고도 하지 않음 ──
         static void T_Broken()
@@ -106,7 +115,13 @@ namespace ZipNow
 
         static int Main(string[] args)
         {
-            Kit.Meta = new AppMeta { Name = "PackRat", Repo = "x/x", DescKo = "", DescEn = "" }; File.WriteAllText(Path.Combine(Kit.ExeDir, "portable.txt"), ""); Console.OutputEncoding = Encoding.UTF8; string root = Path.GetFullPath(Environment.GetEnvironmentVariable("PACK_TMP") ?? Path.GetTempPath());
+            Kit.Meta = new AppMeta { Name = "PackRat", Repo = "x/x", DescKo = "", DescEn = "" }; 
+#if LINUX
+            foreach (var x in new[] { "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME" }) Environment.SetEnvironmentVariable(x, Path.Combine(Path.GetTempPath(), "packtests-xdg-" + Environment.ProcessId, x));
+#else
+            File.WriteAllText(Path.Combine(Kit.ExeDir, "portable.txt"), "");
+#endif
+            Console.OutputEncoding = Encoding.UTF8; string root = Path.GetFullPath(Environment.GetEnvironmentVariable("PACK_TMP") ?? Path.GetTempPath());
             foreach (var m in typeof(PackTests).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).Where(m => m.Name.StartsWith("T_") && (args.Length == 0 || args.Any(a => m.Name.IndexOf(a, StringComparison.OrdinalIgnoreCase) >= 0))))
             {
                 W = Path.Combine(root, "packtests-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(W); int bad = _bad; var sw = Stopwatch.StartNew();

@@ -54,11 +54,7 @@ namespace ZipNow
             }
             if (!Tar.Available) throw new NotSupportedException("이 형식을 풀려면 Windows 의 tar 가 필요합니다 (Windows 10 1803 이상).");
             a.Kind = ArcKind.Tar;
-#if LINUX
-            a.Entries = Tar.List(path, password);
-#else
             a.Entries = Tar.List(path, password, out a.Broken);
-#endif
             return a;
         }
 
@@ -183,16 +179,23 @@ namespace ZipNow
             try
             {
                 string bad = null;
+#if LINUX
+                using (var z = new GzIn(a.Path))
+#else
                 using (var f = new FileStream(a.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
                 using (var z = new GZipStream(f, CompressionMode.Decompress))
+#endif
                 using (var o = test ? Stream.Null : new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
                 {
                     var buf = new byte[1 << 20]; int n;
                     try { while ((n = z.Read(buf, 0, buf.Length)) > 0) { ct.ThrowIfCancellationRequested(); o.Write(buf, 0, n); done += n; prog?.Invoke(done, total, a.Entries[0].Name); } }
                     catch (InvalidDataException) { bad = "CRC 오류 (손상)"; }
+                    catch (EndOfStreamException) { bad = "압축 파일이 잘렸습니다 (다운로드가 덜 됐거나 손상됨)"; }
                 }
                 // 끝에 적힌 크기와 견줌: 잘렸거나, 여러 조각을 이어 붙인 파일이면 앞부분만 풀린 것
+#if !LINUX   // 리눅스는 GzIn 이 봄 (여러 조각을 이어 붙인 gz 도 됨)
                 if (bad == null && (uint)done != (uint)a.Entries[0].USize) bad = "크기가 맞지 않습니다 (잘렸거나 여러 조각을 이어 붙인 gz)";
+#endif
                 if (bad != null) { res.Errors.Add(a.Entries[0].Name + ": " + bad); res.Time = sw.Elapsed; return res; }
                 if (!test) { try { File.SetLastWriteTime(part, a.Entries[0].Time); } catch (IOException) { } Disk.Put(part, target, replace); a.Entries[0].Out = target; }
                 res.Files = 1; res.Bytes = done; res.Time = sw.Elapsed;
@@ -244,6 +247,9 @@ namespace ZipNow
         public static OpResult Create(string output, IList<string> inputs, int level, string password, Prog prog, CancellationToken ct, Excl excl = null)
         {
             if (!PasswordOk(password)) throw new ArgumentException(PasswordRule);
+#if LINUX
+            output = Disk.Real(Path.GetFullPath(output));
+#endif
             inputs = inputs.Where(p => !string.Equals(Path.GetFullPath(p), Path.GetFullPath(output), Zip.Cmp)).ToList(); if (inputs.Count == 0) throw new ArgumentException(NowKit.I18n.T("압축할 파일이 없습니다."));
             string ext = MakeExt(output); if (ext == null) throw new NotSupportedException(NowKit.I18n.F("만들 수 없는 형식입니다: {0} (.zip .7z .tar.gz .tar.zst .tar.xz .tar.bz2 .tar)", Path.GetFileName(output)));
             if (ext == ".rar") return Rar.Create(output, inputs, level, password, ct
@@ -285,7 +291,11 @@ namespace ZipNow
                 while (st.Count > 0)
                     foreach (var f in new DirectoryInfo(Disk.L(st.Pop())).GetFileSystemInfos())
                     {
-                        string full = Disk.S(f.FullName); if (f is FileInfo i) { if (trash.Contains(f.Name, StringComparer.OrdinalIgnoreCase)) continue; var why = Same(full, i); if (why != null) return why; continue; }
+                        string full = Disk.S(f.FullName);
+#if LINUX   // 링크도 링크로 들어감
+                        if (Disk.IsLink(full)) { if (!r.Packed.ContainsKey(full)) return NowKit.I18n.F("압축 파일에 없거나 그 뒤에 바뀐 파일이 있습니다: {0}", full); continue; }
+#endif
+                        if (f is FileInfo i) { if (trash.Contains(f.Name, StringComparer.OrdinalIgnoreCase)) continue; var why = Same(full, i); if (why != null) return why; continue; }
                         if ((f.Attributes & FileAttributes.ReparsePoint) != 0 && Disk.IsLink(full)) return NowKit.I18n.F("다른 폴더를 가리키는 링크가 들어 있습니다: {0}", full); st.Push(full);
                     }
             }
